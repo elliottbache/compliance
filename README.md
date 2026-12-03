@@ -1683,6 +1683,23 @@ deployments.
 
 ## Version History
 
+### v1.1.0 - Regulatory RAG integration
+
+- Integrated Retrieval-Augmented Generation (RAG) into AI-assisted site analysis.
+- Added automated BOE regulatory document ingestion, hierarchical parsing,
+  and citation-aware clause extraction.
+- Added PostgreSQL/pgvector persistence for regulatory documents, clauses,
+  and vector embeddings.
+- Implemented freshness-based document synchronization and incremental
+  embedding generation using content hashes.
+- Added configurable local embedding generation through Ollama.
+- Implemented semantic retrieval using cosine distance and aggregation
+  of relevant regulatory clauses for AI analysis.
+- Added RAG database migrations and updated Docker Compose for pgvector support.
+- Expanded pytest coverage, pgvector integration tests, and LLM evaluations
+  for regulatory context utilization.
+- Extended documentation for RAG ingestion, configuration, and evaluation.
+  
 ### v1.0.0 - Production deployment baseline
 
 - Added production Docker Compose with backend, frontend/Caddy reverse proxy,
