@@ -64,6 +64,66 @@ post-1.0 work rather than hidden assumptions.
 AI output is always treated as a draft for human review. It should not be used
 as an official compliance decision.
 
+## Backend Scalability Engineering
+
+An independent scalability extension of the original professional Compliance application investigates how a Python/FastAPI and PostgreSQL backend could support a multinational Testing, Inspection and Certification (TIC) organization. The study covers workload modelling, load testing, database performance, concurrency, storage scalability and reliability, with architectural decisions driven by measured bottlenecks.
+
+The first phase targets self-managed infrastructure, followed by a planned AWS deployment and scaling study.
+
+**Current status:** Workload modelling and scalability requirements defined. Baseline benchmarking and architectural improvements are pending. The figures below are design targets, not measured production traffic or achieved performance results.
+
+### Workload and Data Volume
+
+The synthetic workload uses the publicly reported workforce of [SGS](https://www.sgs.com/en/our-company/about-sgs) as a scale reference, assuming 7,500 active users generating one API request per minute. No internal SGS traffic or client data is used.
+
+| Load profile | Requests/s | Required duration | Attachment payload traffic |
+| --- | ---: | --- | ---: |
+| Sustained | 125 | Indefinite | 400 Mbps |
+| Extended peak | 250 | 10–15 min | 800 Mbps |
+| Burst | 625 | 60 s | 2 Gbps |
+
+Request mix: 68% simple reads, 14% complex queries, 7% writes, 6% attachment uploads, 2% attachment downloads, 2% AI analyses and 1% authentication.
+
+| Modelled entity | Target volume |
+| --- | ---: |
+| Clients | 1.5 million |
+| Sites | 1.65 million |
+| Inspectors | 50,000 |
+| Regulations and standards | 100,000 |
+| Inspection rules | 3 million |
+| Certifications (inspections) | 23.1 million |
+| Findings | 231 million |
+| Attachments | 462 million |
+| **Total modelled entities** | **722.4 million** |
+
+A seven-year retention horizon and a synthetic right-truncated log-normal attachment size distribution (5 MB mean, 100 MB maximum) imply **2.31 PB of logical attachment storage**, growing by approximately 330 TB/year, excluding redundancy and overhead. Payload bandwidth combines upload and download traffic.
+
+### Performance and Reliability Targets
+
+| Operation | Steady p50 | Steady p95 | Burst p50 | Burst p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Simple reads and writes | 100 ms | 300 ms | 300 ms | 900 ms |
+| Complex queries and authentication | 300 ms | 1 s | 1 s | 3.33 s |
+| Attachment upload/download (5 MB) | 2 s | 5 s | 5 s | 12.5 s |
+| Attachment upload/download (100 MB) | 8 s | 16 s | 16 s | 32 s |
+| AI request acceptance | 100 ms | 300 ms | 300 ms | 900 ms |
+| AI analysis completion | 60 s | 5 min | 5 min | 12 min |
+
+Steady targets apply to sustained and extended peak loads. Each operation category is evaluated separately, including categories with identical latency targets. Success-rate targets are 99.99% per non-AI category and 99.9% for completed AI analyses, including during bursts. Normal API responsiveness and non-AI outstanding work must recover within 60 seconds after a burst; the AI backlog must return to pre-burst levels within 20 minutes.
+
+### Benchmarking Scope
+
+Initial experiments target a single Intel Core i5-1235U laptop (10 cores, 12 logical processors, 16 GiB RAM, 512 GB NVMe SSD) using Docker and WSL2 (8 GiB configured memory, 4 GiB swap), with a co-located load generator and a maximum 150 GB synthetic dataset.
+
+Performance, correctness and recovery will be evaluated experimentally at feasible physical scales. Full production capacity will be assessed through architectural analysis and infrastructure estimates. AI load testing is planned using a simulated provider, complemented by limited real-API integration tests; simulated results do not establish real-provider reliability.
+
+### Case Study
+
+- [Full technical case study (PDF)](docs/scalability/case_study.pdf)
+- [Executive summary (PDF)](docs/scalability/executive_summary.pdf)
+
+The case study will be updated with baseline measurements, bottleneck analysis, architectural decisions, reproducible benchmarks, before/after results and production infrastructure estimates as the study progresses.
+
 ## Demo
 
 ### Installation
