@@ -2,7 +2,7 @@
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
 \usepackage{lmodern,microtype}
-\usepackage[margin=18mm,headheight=14pt]{geometry}
+\usepackage[left=18mm,right=18mm,top=15mm,bottom=15mm,headheight=14pt]{geometry}
 \usepackage{booktabs,tabularx,array,xcolor,titlesec,fancyhdr}
 \usepackage{hyperref}
 \definecolor{navy}{HTML}{183449}
@@ -11,12 +11,12 @@
 \definecolor{pale}{HTML}{EAF3F3}
 \hypersetup{colorlinks=true,urlcolor=teal,linkcolor=navy,pdftitle={Backend Scalability Engineering: Executive Summary},pdfauthor={Elliott Bache}}
 \setlength{\parindent}{0pt}
-\setlength{\parskip}{4pt}
+\setlength{\parskip}{2pt}
 \setlength{\tabcolsep}{5pt}
-\renewcommand{\arraystretch}{1.12}
+\renewcommand{\arraystretch}{1.03}
 \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
 \titleformat{\section}{\large\bfseries\color{navy}}{\thesection.}{0.5em}{}
-\titlespacing*{\section}{0pt}{8pt}{3pt}
+\titlespacing*{\section}{0pt}{6pt}{2pt}
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\small\color{muted} COMPLIANCE / SCALABILITY CASE STUDY}
@@ -28,30 +28,28 @@
 {\LARGE\bfseries\color{teal} Backend Scalability Engineering}\par
 {\large\color{muted} A FastAPI and PostgreSQL case study --- Executive summary}\par
 {\small Elliott Bache \enspace | \enspace \href{https://github.com/elliottbache/compliance}{github.com/elliottbache/compliance}}\par
-{\small\color{muted} Requirements-stage draft \enspace | \enspace 3 December 2026}\par
+{\small\color{muted} Baseline and scaling scenarios \enspace | \enspace 3 December 2026}\par
 \vspace{2pt}
 \section{Workload modelling and scalability requirements}
 Compliance is a Python/FastAPI and PostgreSQL application for managing inspections, findings, regulatory requirements and attachments. This independent scalability extension of the original professional application evaluates how the backend could serve a hypothetical multinational Testing, Inspection and Certification (TIC) organization. The first release targets self-managed infrastructure; a subsequent release will investigate AWS. The figures below are \textbf{design targets, not achieved benchmark results or measured production traffic.}
 
-\medskip
-\noindent\colorbox{pale}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{\centering
-\begin{tabularx}{\linewidth}{>{\centering\arraybackslash}X >{\centering\arraybackslash}X >{\centering\arraybackslash}X}
-{\Large\bfseries\color{teal}125 req/s} & {\Large\bfseries\color{teal}250 req/s} & {\Large\bfseries\color{teal}625 req/s}\\
-Sustained (indefinite) & Extended peak (10--15 min) & Burst (60 s)
-\end{tabularx}}}
+\textbf{Demand model.} The publicly reported workforce of \href{https://www.sgs.com/en/our-company/about-sgs}{SGS} provides a reference, not actual traffic data. The model assumes 85\% application access, 25\% active participation, one request/min per active user and one active time region at a time, retaining conservative rounding at multinational scale. Traffic comprises 68\% simple reads, 14\% complex queries, 7\% writes, 6\% uploads, 2\% downloads, 2\% AI and 1\% authentication.
 
-\textbf{Demand model.} Using the publicly reported workforce of \href{https://www.sgs.com/en/our-company/about-sgs}{SGS} (over 100,000) as a scale reference, the model assumes 85\% application access, three time regions, 30,000 employees in the active region (rounded), 25\% actively generating requests and one API request/min per active user. The resulting 7,500 active users generate 125 requests/s. Traffic is read-heavy: 68\% simple reads, 14\% complex queries, 7\% writes, 6\% uploads, 2\% downloads, 2\% AI analyses and 1\% authentication. No SGS internal data is used.
-
-\textbf{Reference dataset.} A seven-year retention horizon, 50,000 inspectors completing 66 inspections annually, and 10 findings and 20 attachments per inspection yield the following modelled volumes:\par
-\noindent\begin{tabularx}{\linewidth}{Y r Y r}
+\textbf{Three business scenarios.} Retained-data volumes scale with workforce; traffic also reflects the number of time regions. The seven-year retention horizon and the service-level objectives are common to all stages.
+\par\noindent\begin{tabularx}{\linewidth}{Y r r r}
 \toprule
-Clients & 1.5M & Sites & 1.65M\\
-Regulations/standards & 100k & Inspection rules & 3M\\
-Certifications & 23.1M & Findings & 231M\\
-Inspectors & 50k & Attachments & 462M\\
+\textbf{Target} & \textbf{Medium} & \textbf{Large} & \textbf{Multinational}\\
+\midrule
+Employees / time regions & 150 / 1 & 4,000 / 2 & 100,000 / 3\\
+Sustained requests/s (indefinite) & 0.5625 & 7.5 & 125\\
+Extended peak (10--15 min) & 1.125 & 15 & 250\\
+Burst (60 s) & 2.8125 & 37.5 & 625\\
+Modelled entities & 1.084M & 28.896M & 722.4M\\
+Logical attachment storage & 3.465 TB & 92.4 TB & 2.31 PB\\
+Peak burst payload bandwidth & 9 Mbps & 120 Mbps & 2 Gbps\\
 \bottomrule
 \end{tabularx}\par
-The total is 722.4 million modelled entities, not a physical database row count. Attachment sizes follow a synthetic right-truncated log-normal distribution (mean 5 MB; maximum 100 MB), implying 2.31 PB of logical payload storage and 330 TB/year of growth, excluding redundancy and overhead. Aggregate attachment payload traffic targets are 400 Mbps, 800 Mbps and 2 Gbps respectively (upload plus download).
+The multinational dataset includes 23.1M certifications, 231M findings and 462M attachments; the synthetic attachment distribution has a 5 MB mean and 100 MB maximum. Logical storage grows by 330 TB/year, excluding redundancy and overhead. Entity counts are not physical database row counts.
 
 \textbf{End-to-end latency objectives.} Steady targets apply at sustained and extended peak load. Burst limits apply to requests submitted during the burst.\par
 \noindent\begin{tabularx}{\linewidth}{Y r r r r}
@@ -70,6 +68,11 @@ AI analysis completion & 60 s & 5 min & 5 min & 12 min\\
 % Each category is assessed separately even when its numerical targets coincide.
 {\small\color{muted}Each operation category is evaluated separately, even where targets coincide.}\par
 \textbf{Reliability and recovery.} Success targets are 99.99\% per non-AI category and 99.9\% for completed AI analyses, including bursts. Following a burst, normal API responsiveness and non-AI outstanding work must recover within 60 s; the AI backlog must return to pre-burst levels within 20 min. Authorization, correctness and data integrity remain essential.
+
+\section{Baseline architecture and benchmark methodology}
+\textbf{Baseline.} FastAPI, SQLAlchemy, PostgreSQL/pgvector, React/Vite, Caddy, host attachment storage, ClamAV and Anthropic/Ollama are documented in the existing deployment. The proposed pre-scaling baseline is release \texttt{v1.1.0} (publication pending).
+
+\textbf{Incremental scaling methodology.} Three business scenarios model organizational growth from 150 to 4,000 and ultimately 100,000 employees. At each stage, the existing architecture is benchmarked before introducing changes. Request rates and dataset sizes are varied independently to isolate performance bottlenecks. Architectural improvements are driven by measured limitations and evaluated through controlled before-and-after comparisons against consistent performance and reliability requirements.
 
 \textbf{Experimental scope.} Initial benchmarks use a single Intel i5-1235U laptop (10 cores, 12 threads, 16 GiB RAM, 512 GB NVMe), with Docker under WSL2 (8 GiB configured RAM, 4 GiB swap) and a co-located load generator. The synthetic dataset is capped at 150 GB. Performance is tested at feasible physical scale; full production capacity is assessed separately through architectural analysis. AI load tests use a proposed simulated provider plus limited real-API integration tests; simulated reliability cannot establish real-provider reliability.
 

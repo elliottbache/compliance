@@ -25,20 +25,19 @@
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\small\color{muted} COMPLIANCE / SCALABILITY CASE STUDY}
-\fancyhead[R]{\small\color{muted} Requirements baseline}
+\fancyhead[R]{\small\color{muted} Baseline architecture}
 \fancyfoot[L]{\small\color{muted} Elliott Bache \quad | \quad December 2026}
 \fancyfoot[R]{\small\color{muted}\thepage}
 \renewcommand{\headrulewidth}{0.4pt}
 \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
-\newcommand{\source}[1]{\textsuperscript{[\ref{#1}]}}
+\newcommand{\source}[1]{\textsuperscript{\ref{#1}}}
 \begin{document}
-% This is the first completed section of the evolving full case study.
-% Add actual architecture, experiments and conclusions below before References.
-{\Huge\bfseries\color{navy} Backend Scalability Engineering}\par
+% Evolving case study. Section 2 currently describes the documented baseline architecture.
+{\Huge\bfseries\color{teal} Backend Scalability Engineering}\par
 {\Large\color{muted} A FastAPI and PostgreSQL case study}\par
 \vspace{2pt}
 {\normalsize Elliott Bache \enspace | \enspace \href{https://github.com/elliottbache/compliance}{github.com/elliottbache/compliance}}\par
-{\small\color{muted} 3 December 2026 \enspace | \enspace Requirements-stage draft, v0.3}\par
+{\small\color{muted} 3 December 2026 \enspace | \enspace Baseline and scaling scenarios, v0.5}\par
 \vspace{4pt}
 \section{Workload modelling and scalability requirements}
 \subsection{Context and scope}
@@ -346,7 +345,7 @@ The study distinguishes the hypothetical production requirements from the experi
 \begin{itemize}
 \item \textbf{Production requirements:} the target demand, retained-data volumes and service-level objectives defined in this section.
 \item \textbf{Experimental configuration:} the hardware, software, synthetic data and workload actually used in each benchmark.
-\item \textbf{Production infrastructure estimate:} the capacity, resources and deployment configuration projected to meet the production requirements, based on measurements and explicit architectural assumptions.
+\item \textbf{Projected infrastructure requirements:} the capacity, resources and deployment configuration projected to meet the production requirements, based on measurements and explicit architectural assumptions.
 \end{itemize}
 
 The storage implementation will be exercised at reduced physical capacity, with the aim of reproducing the target attachment request rates and payload bandwidths. Meeting these rates demonstrates performance only for the tested configuration. Full logical capacity (2.31 PB), object count (462 million), annual growth and redundancy requirements will be evaluated by architectural analysis and calculations. A smaller dataset cannot establish full-scale metadata or lookup performance, and co-located testing cannot establish wide-area network performance. The same distinction applies to relational data and AI workloads.
@@ -354,7 +353,82 @@ The storage implementation will be exercised at reduced physical capacity, with 
 No scalability results are claimed at this stage. Subsequent sections will document baseline architecture and measurements, identified bottlenecks, independently selected designs and alternatives, implementation, controlled before/after experiments, correctness and reliability tests, final architecture and limitations. The study will use synthetic data for public experiments and will not expose original client data.
 
 % ===== Append completed case-study sections here =====
-% \section{Baseline architecture and benchmark methodology}
+\clearpage
+\section{Baseline architecture and benchmark methodology}
+\subsection{Existing application architecture}
+The architectural reference is the public repository README for the pre-scaling RAG implementation on \texttt{main}. The proposed baseline release identifier is \texttt{v1.1.0}; the release tag and commit will be verified when published.\source{ref:readme} Figure~\ref{fig:baseline-architecture} summarizes its documented production Compose deployment. Caddy publishes HTTPS, forwarding API requests over the private Docker network; the local development configuration is documented separately in the README.
+
+\begin{minipage}{\linewidth}
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm, every node/.style={font=\small}, component/.style={draw=teal,fill=pale,rounded corners=3pt,align=center,minimum height=0.95cm,inner sep=5pt}, connection/.style={->,thick,draw=muted}]
+\node[component,minimum width=4.2cm] (client) at (0,0) {Browser / React interface};
+\node[component,minimum width=5.1cm] (caddy) at (0,-1.65) {Caddy / HTTPS\\Built Vite frontend and API proxy};
+\node[component,minimum width=5.1cm] (api) at (0,-3.3) {FastAPI backend\\Routes, services, ORM and AI adapters};
+\node[component,minimum width=3.25cm] (db) at (-5.35,-5.15) {PostgreSQL 16\\pgvector};
+\node[component,minimum width=3.25cm] (files) at (-1.75,-5.15) {Host attachment\\storage};
+\node[component,minimum width=3.05cm] (scan) at (1.75,-5.15) {ClamAV\\Malware scanning};
+\node[component,minimum width=3.25cm] (ai) at (5.35,-5.15) {AI provider\\Anthropic / Ollama};
+\draw[connection] (client) -- node[right,font=\scriptsize]{HTTPS} (caddy);
+\draw[connection] (caddy) -- node[right,font=\scriptsize]{\texttt{/api/*}} (api);
+\foreach \n in {db,files,scan,ai}{\draw[connection] (api.south) -- (\n.north);}
+\end{tikzpicture}
+\captionof{figure}{Documented production deployment and backend dependencies. Ollama is an optional Compose service; Anthropic is an external API.}\label{fig:baseline-architecture}
+\end{minipage}\par
+
+\textbf{Application and persistence.} The Python API uses Pydantic schemas, service-layer business logic, SQLAlchemy 2.0 models and Alembic migrations. PostgreSQL holds the relational inspection records, audit events and regulatory retrieval data. Site-history queries combine inspection, finding, regulation and evidence context. Attachment metadata is persisted separately from files on mounted host storage.
+
+\textbf{Access and operations.} OAuth2 password authentication issues signed JWTs; role hierarchy and inspector assignment checks control protected actions. Uploads undergo content validation and, when enabled, ClamAV scanning. The deployment includes health endpoints, persistent data paths, audit logging, backup and restore workflows.
+
+\textbf{AI and regulatory data.} Site analysis supports deterministic mock, Anthropic and local Ollama modes. Live output is schema-validated and checked against evidence references for human review. BOE legislation is imported as ordered clauses; Ollama-generated embeddings are persisted in pgvector and synchronized according to document freshness and embedding fingerprints.
+
+
+\clearpage
+\subsection{Incremental scaling methodology}
+The enterprise requirements in Section~1 remain the final objective. Three business scenarios model progressive organizational growth: a medium business with 150 employees, a large business with 4,000 employees, and a multinational with 100,000 employees. The scenarios assume one, two and three equally populated time regions respectively, with one active region at a time.
+
+The reference demand model retains the conservative rounding in Section~1. For workforce $N$ and number of regions $r$, the sustained rate is scaled from the multinational reference as
+\[
+\lambda(N,r)=125\frac{N}{100{,}000}\frac{3}{r}.
+\]
+All retained-data volumes scale with workforce, not the number of time regions. Regulations and rules also scale linearly as a modelling simplification; the average remains 30 rules per regulation.
+
+\par\noindent\begin{minipage}{\linewidth}
+\captionof{table}{Business scenarios and target workloads.}\label{tab:scenarios}
+\begin{tabularx}{\linewidth}{Y r r r}
+\toprule
+\textbf{Parameter} & \textbf{Medium} & \textbf{Large} & \textbf{Multinational}\\
+\midrule
+Employees & 150 & 4,000 & 100,000\\
+Time regions & 1 & 2 & 3\\
+Sustained (req/s) & 0.5625 & 7.5 & 125\\
+Extended peak (req/s) & 1.125 & 15 & 250\\
+Burst (req/s) & 2.8125 & 37.5 & 625\\
+\midrule
+Clients & 2,250 & 60,000 & 1,500,000\\
+Sites & 2,475 & 66,000 & 1,650,000\\
+Inspectors & 75 & 2,000 & 50,000\\
+Regulations & 150 & 4,000 & 100,000\\
+Rules & 4,500 & 120,000 & 3,000,000\\
+Certifications & 34,650 & 924,000 & 23,100,000\\
+Findings & 346,500 & 9,240,000 & 231,000,000\\
+Attachments & 693,000 & 18,480,000 & 462,000,000\\
+\textbf{Total modelled entities} & \textbf{1,083,600} & \textbf{28,896,000} & \textbf{722,400,000}\\
+\midrule
+Logical attachment storage & 3.465 TB & 92.4 TB & 2.31 PB\\
+Annual attachment growth & 495 GB & 13.2 TB & 330 TB\\
+Sustained payload (Mbps) & 1.8 & 24 & 400\\
+Extended peak payload (Mbps) & 3.6 & 48 & 800\\
+Burst payload (Mbps) & 9 & 120 & 2,000\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+The request mix, attachment size distribution, seven-year retention horizon, latency objectives, success rates and recovery requirements are unchanged across scenarios. Table~\ref{tab:scenarios} specifies production targets, not the physical dataset or measured performance. Even the medium scenario exceeds the initial host's attachment capacity. Experiments therefore use reduced physical datasets where necessary, within the stated 150 GB budget; the gap to full-scale capacity is assessed separately.
+
+At each stage, the existing architecture is benchmarked before changes are evaluated. Controlled comparisons vary workload and dataset size independently where necessary. Measured limitations guide the subsequent investigation and any independently selected architectural changes. The specific experimental configuration and benchmark procedure will be recorded separately.
+
+% Subsequent methodology subsections will be added after the experimental design is agreed.
+
 % Methodology topics: endpoint mix and data skew; synthetic counts, seed, generation
 % and byte rounding; test duration, recovery windows, backlog and sample sizes;
 % provider simulation and real integration budget; actual versions, configuration,
@@ -365,11 +439,13 @@ No scalability results are claimed at this stage. Subsequent sections will docum
 % \section{Final architecture and conclusions}
 % Add the executive summary after results are available.
 
+\clearpage
 \section*{References}
 {\small
 \begin{enumerate}[label={[\arabic*]},leftmargin=*,nosep]
 \item\label{ref:sgs} SGS, \emph{About SGS}. \href{https://www.sgs.com/en/our-company/about-sgs}{Corporate profile}. Accessed 1 December 2026.
 \item\label{ref:retention} ANSI National Accreditation Board, \emph{ISO/IEC 17065 assessment checklist}, clause 7.12.3. \href{https://www.ansica.org/wwwversion2/POP17065select.asp}{Checklist}. Accessed 1 December 2026.
 \item\label{ref:bsi} BSI, \emph{BSI Knowledge Subscription}. \href{https://knowledge.bsigroup.com/articles/bsi-knowledge-the-smarter-way-to-manage-and-access-standards}{Standards catalogue overview}. Accessed 1 December 2026.
+\item\label{ref:readme} Elliott Bache, \emph{Compliance: repository README}. \href{https://github.com/elliottbache/compliance/blob/main/README.md}{Current README on the main branch}. Proposed baseline: \texttt{v1.1.0} (publication pending).
 \end{enumerate}}
 \end{document}

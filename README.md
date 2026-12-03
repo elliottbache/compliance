@@ -70,33 +70,37 @@ An independent scalability extension of the original professional Compliance app
 
 The first phase targets self-managed infrastructure, followed by a planned AWS deployment and scaling study.
 
-**Current status:** Workload modelling and scalability requirements defined. Baseline benchmarking and architectural improvements are pending. The figures below are design targets, not measured production traffic or achieved performance results.
+**Current status:** Workload modelling, scalability requirements, baseline architecture and three incremental business scenarios defined. Baseline benchmarking and architectural improvements are pending. The figures below are design targets, not measured production traffic or achieved performance results.
 
 ### Workload and Data Volume
 
 The synthetic workload uses the publicly reported workforce of [SGS](https://www.sgs.com/en/our-company/about-sgs) as a scale reference, assuming 7,500 active users generating one API request per minute. No internal SGS traffic or client data is used.
 
-| Load profile | Requests/s | Required duration | Attachment payload traffic |
-| --- | ---: | --- | ---: |
-| Sustained | 125 | Indefinite | 400 Mbps |
-| Extended peak | 250 | 10–15 min | 800 Mbps |
-| Burst | 625 | 60 s | 2 Gbps |
+| Target | Medium business | Large business | Multinational |
+| --- | ---: | ---: | ---: |
+| Employees | 150 | 4,000 | 100,000 |
+| Time regions | 1 | 2 | 3 |
+| Sustained requests/s (indefinite) | 0.5625 | 7.5 | 125 |
+| Extended peak requests/s (10–15 min) | 1.125 | 15 | 250 |
+| Burst requests/s (60 s) | 2.8125 | 37.5 | 625 |
+| Clients | 2,250 | 60,000 | 1,500,000 |
+| Sites | 2,475 | 66,000 | 1,650,000 |
+| Inspectors | 75 | 2,000 | 50,000 |
+| Regulations | 150 | 4,000 | 100,000 |
+| Rules | 4,500 | 120,000 | 3,000,000 |
+| Certifications | 34,650 | 924,000 | 23,100,000 |
+| Findings | 346,500 | 9,240,000 | 231,000,000 |
+| Attachments | 693,000 | 18,480,000 | 462,000,000 |
+| **Total modelled entities** | **1,083,600** | **28,896,000** | **722,400,000** |
+| Logical attachment storage | 3.465 TB | 92.4 TB | 2.31 PB |
+| Annual attachment growth | 495 GB | 13.2 TB | 330 TB |
+| Sustained payload bandwidth | 1.8 Mbps | 24 Mbps | 400 Mbps |
+| Extended peak payload bandwidth | 3.6 Mbps | 48 Mbps | 800 Mbps |
+| Burst payload bandwidth | 9 Mbps | 120 Mbps | 2 Gbps |
 
 Request mix: 68% simple reads, 14% complex queries, 7% writes, 6% attachment uploads, 2% attachment downloads, 2% AI analyses and 1% authentication.
 
-| Modelled entity | Target volume |
-| --- | ---: |
-| Clients | 1.5 million |
-| Sites | 1.65 million |
-| Inspectors | 50,000 |
-| Regulations and standards | 100,000 |
-| Inspection rules | 3 million |
-| Certifications (inspections) | 23.1 million |
-| Findings | 231 million |
-| Attachments | 462 million |
-| **Total modelled entities** | **722.4 million** |
-
-A seven-year retention horizon and a synthetic right-truncated log-normal attachment size distribution (5 MB mean, 100 MB maximum) imply **2.31 PB of logical attachment storage**, growing by approximately 330 TB/year, excluding redundancy and overhead. Payload bandwidth combines upload and download traffic.
+Retained-data volumes scale proportionally with workforce, assuming seven years of retention. Request rates also reflect one active time region at a time, retaining the conservative rounding in the multinational reference model. The synthetic attachment distribution has a 5 MB mean and 100 MB maximum. Storage estimates exclude redundancy and overhead; bandwidth combines upload and download payloads. Modelled entity counts are not physical database row counts.
 
 ### Performance and Reliability Targets
 
@@ -111,7 +115,11 @@ A seven-year retention horizon and a synthetic right-truncated log-normal attach
 
 Steady targets apply to sustained and extended peak loads. Each operation category is evaluated separately, including categories with identical latency targets. Success-rate targets are 99.99% per non-AI category and 99.9% for completed AI analyses, including during bursts. Normal API responsiveness and non-AI outstanding work must recover within 60 seconds after a burst; the AI backlog must return to pre-burst levels within 20 minutes.
 
-### Benchmarking Scope
+### Baseline Architecture and Benchmarking Scope
+
+The documented baseline uses FastAPI, SQLAlchemy, PostgreSQL/pgvector, React/Vite, Caddy, host attachment storage, ClamAV and Anthropic/Ollama. The proposed pre-scaling baseline is `v1.1.0` (release publication pending).
+
+**Incremental scaling methodology.** Three business scenarios model organizational growth from 150 to 4,000 and ultimately 100,000 employees. At each stage, the existing architecture is benchmarked before introducing changes. Request rates and dataset sizes are varied independently to isolate performance bottlenecks. Architectural improvements are driven by measured limitations and evaluated through controlled before-and-after comparisons against consistent performance and reliability requirements.
 
 Initial experiments target a single Intel Core i5-1235U laptop (10 cores, 12 logical processors, 16 GiB RAM, 512 GB NVMe SSD) using Docker and WSL2 (8 GiB configured memory, 4 GiB swap), with a co-located load generator and a maximum 150 GB synthetic dataset.
 
@@ -123,6 +131,7 @@ Performance, correctness and recovery will be evaluated experimentally at feasib
 - [Executive summary (PDF)](docs/scalability/executive_summary.pdf)
 
 The case study will be updated with baseline measurements, bottleneck analysis, architectural decisions, reproducible benchmarks, before/after results and production infrastructure estimates as the study progresses.
+
 
 ## Demo
 
