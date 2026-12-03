@@ -1,9 +1,12 @@
 \documentclass[11pt,a4paper]{article}
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
-\usepackage{lmodern,microtype}
+\usepackage{lmodern,microtype,textcomp}
 \usepackage[margin=21mm,headheight=15pt]{geometry}
 \usepackage{amsmath,booktabs,tabularx,array,xcolor,enumitem,titlesec,fancyhdr}
+\usepackage{caption,pgfplots}
+\pgfplotsset{compat=1.18}
+\captionsetup{font=small,labelfont={bf,color=navy},textfont={color=muted},justification=raggedright,singlelinecheck=false,skip=5pt,hypcap=false}
 \usepackage[hidelinks]{hyperref}
 \definecolor{navy}{HTML}{183449}
 \definecolor{teal}{HTML}{166A70}
@@ -31,22 +34,23 @@
 \begin{document}
 % This is the first completed section of the evolving full case study.
 % Add actual architecture, experiments and conclusions below before References.
-{\color{teal}\small\bfseries INDEPENDENT ENGINEERING STUDY}\par
 {\Huge\bfseries\color{navy} Backend Scalability Engineering}\par
 {\Large\color{muted} A FastAPI and PostgreSQL case study}\par
 \vspace{2pt}
 {\normalsize Elliott Bache \enspace | \enspace \href{https://github.com/elliottbache/compliance}{github.com/elliottbache/compliance}}\par
-{\small\color{muted} 3 December 2026 \enspace | \enspace Requirements-stage draft, v0.2}\par
+{\small\color{muted} 3 December 2026 \enspace | \enspace Requirements-stage draft, v0.3}\par
 \vspace{4pt}
 \section{Workload modelling and scalability requirements}
 \subsection{Context and scope}
 Compliance is a Python/FastAPI and PostgreSQL application for managing clients, sites, inspection events, findings, regulatory requirements and supporting attachments. The original professional application was designed for a small-scale operational environment. This independent extension investigates how the backend could serve a hypothetical multinational Testing, Inspection and Certification (TIC) organization. It is not a scaling engagement performed for the original client or for the reference organization.
 
-The objective is to establish measurable requirements, benchmark the existing implementation, identify bottlenecks and evaluate architectural improvements against repeatable workloads. All workloads and data volumes below are modelled targets, not observed production traffic or achieved benchmark results. No scaling architecture has yet been selected.
+The objective is to establish measurable requirements, benchmark the existing implementation, identify bottlenecks and evaluate architectural improvements against repeatable workloads. All workloads and data volumes below are modelled targets, not observed production traffic or achieved benchmark results. The first scalability release targets self-managed infrastructure, without cloud infrastructure services; a subsequent release will investigate deployment and scaling on AWS. The external AI API remains an application dependency in both phases. No scaling architecture has yet been selected.
 
 \subsection{Reference organization and demand model}
-SGS reports more than 100,000 employees and operations in 115 countries.\source{ref:sgs} Its publicly reported workforce provides an order-of-magnitude reference for this study; no internal SGS operational or traffic data is used. The following independent assumptions translate the reference workforce into API demand.
+SGS reports more than 100,000 employees and operations in 115 countries.\source{ref:sgs} Its publicly reported workforce provides an order-of-magnitude reference for this study; no internal SGS operational or traffic data is used. Table~\ref{tab:demand} translates the reference workforce into API demand using independent modelling assumptions.
 
+\par\noindent\begin{minipage}{\linewidth}
+\captionof{table}{Reference workforce and demand assumptions.}\label{tab:demand}
 \begin{tabularx}{\linewidth}{Y r}
 \toprule
 \textbf{Modelling parameter} & \textbf{Assumed value}\\
@@ -60,6 +64,7 @@ Active users & 7,500\\
 Mean API request frequency per active user & 1/min\\
 \bottomrule
 \end{tabularx}
+\end{minipage}\par
 
 \[
 \lambda = \frac{30{,}000\times 0.25}{60}=125\ \text{requests/s}.
@@ -68,24 +73,29 @@ The unrounded regional estimate is approximately 28,333 users. Rounding to 30,00
 
 \clearpage
 \subsection{Traffic profiles and request mix}
-Three demand levels define the experimental targets. The twofold extended peak and fivefold short burst are engineering stress assumptions, not empirically measured TIC traffic patterns.
+Table~\ref{tab:profiles} defines the three demand levels. The twofold extended peak and fivefold short burst are engineering stress assumptions, not empirically measured TIC traffic patterns.
 
+\par\noindent\begin{minipage}{\linewidth}
+\captionof{table}{Target traffic profiles and required durations.}\label{tab:profiles}
 \begin{tabularx}{\linewidth}{Y r r r}
 \toprule
 \textbf{Profile} & \textbf{Rate (req/s)} & \textbf{Multiplier} & \textbf{Duration}\\
 \midrule
-Sustained & 125 & $1\times$ & 30--60 min\\
+Sustained & 125 & $1\times$ & Indefinite\\
 Extended peak & 250 & $2\times$ & 10--15 min\\
 Short burst & 625 & $5\times$ & 60 s\\
 \bottomrule
 \end{tabularx}
+\end{minipage}\par
 
-A burst test includes a sustained-load period before and after the spike, so recovery can be observed while normal traffic continues. The extended peak tests whether elevated demand produces persistent resource pressure or accumulating work.
+Sustained capacity is an ongoing operating requirement, not a test duration: the system should support 125 requests/s without an increasing backlog or progressive resource exhaustion. The extended peak and burst specify temporary demand increases. Benchmark durations and recovery measurement windows are defined separately in the benchmark methodology.
 
 \medskip
+\par\noindent\begin{minipage}{\linewidth}
+\captionof{table}{Request distribution and rates by traffic profile.}\label{tab:mix}
 \begin{tabularx}{\linewidth}{Y r r r r}
 \toprule
-& & \multicolumn{3}{c}{\textbf{Offered requests/s}}\\
+& & \multicolumn{3}{c}{\textbf{Requests/s}}\\
 \cmidrule(l){3-5}
 \textbf{Request category} & \textbf{Mix} & \textbf{Sustained} & \textbf{Peak} & \textbf{Burst}\\
 \midrule
@@ -100,20 +110,25 @@ Authentication & 1\% & 1.25 & 2.5 & 6.25\\
 \textbf{Total} & \textbf{100\%} & \textbf{125} & \textbf{250} & \textbf{625}\\
 \bottomrule
 \end{tabularx}
+\end{minipage}\par
 
-The mix is read-heavy (82\% simple and complex reads). Authentication refers to explicit authentication requests, not authorization or JWT validation performed during ordinary protected requests. The rates above describe offered application-level operations; retries and any additional HTTP calls needed by the eventual API design must be accounted for explicitly in measurements.
+The request mix in Table~\ref{tab:mix} is read-heavy (82\% simple and complex reads). Authentication refers to explicit authentication requests, not authorization or JWT validation performed during ordinary protected requests. The rates above describe offered application-level operations; retries and any additional HTTP calls needed by the eventual API design must be accounted for explicitly in measurements.
 
 \subsection{Consistency with annual activity}
-The request rates are design-time demand levels, not a continuous annual average. The retained dataset assumes 66 million new attachments per year. If each successful upload creates one retained attachment, 7.5 uploads/s would reach this volume after approximately 2,444 equivalent sustained-load hours per year (about 6.7 hours/day when averaged over a calendar year). Applying the sustained mix continuously for 365 days would instead yield approximately 236.5 million uploads.
+The annual attachment volume follows from the reference dataset in Table~\ref{tab:dataset}: 50,000 inspectors each complete 66 inspections per year, generating 20 attachments per inspection. This corresponds to $50{,}000\times66\times20=66$ million new attachments per year.
 
-The annual volume and load-test rates can therefore coexist only with a non-uniform traffic profile, a different long-run mix, or different upload-to-retained-object semantics. The detailed daily/weekly activity model and creation-versus-update split remain to be defined; no such adjustment is assumed in the capacity estimates.
+At the sustained rate of 7.5 uploads/s (Table~\ref{tab:mix}), assuming one successful upload creates one retained attachment, this volume would be reached after approximately 2,444 hours of activity per year, equivalent to 6.7 hours/day averaged over the calendar year. Continuous operation at this upload rate for 365 days would instead generate approximately 236.5 million uploads.
+
+The 125 requests/s target describes the capacity required during normal busy periods, not the average traffic over an entire year. Demand is expected to vary with working hours, weekends and holidays. The annual dataset model and sustained capacity requirement therefore describe different quantities; the 2,444 hours is an equivalent activity estimate, not an assumed daily schedule. A detailed time-of-day traffic model is outside the scope of these requirements.
 
 \clearpage
 \subsection{Reference dataset and retention}
 The model assumes 1.5 million clients, 1.1 sites per client and 50,000 inspectors completing 66 inspections annually. In the existing data model, an inspection is represented by a certification record, not a separate entity. This produces 3.3 million certifications annually, equivalent to two per site per year. Each certification generates ten findings and twenty attachments on average.
 
-The reference retention horizon is seven years, with constant annual generation and no additional historical growth. This is a capacity-planning assumption, motivated by multi-year certification cycles and traceability needs; it is not a universal legal retention policy. Actual retention must depend on the scheme, applicable law and contractual obligations. For example, ISO/IEC 17065 considers current and prior cycles in certain periodic re-evaluation schemes.\source{ref:retention}
+The reference retention horizon is seven years, with constant annual generation and no additional historical growth. This is a capacity-planning assumption, motivated by multi-year certification cycles and traceability needs; it is not a universal legal retention policy. Actual retention must depend on the scheme, applicable law and contractual obligations. For example, ISO/IEC 17065, clause 7.12.3, requires certification bodies to retain records from both the ongoing and preceding certification cycles when products undergo full re-evaluation on a defined cycle.\source{ref:retention} For a hypothetical three-year cycle, this means retaining records across up to six years of certification history. Seven years is therefore a plausible reference horizon, not a requirement imposed by that standard on all schemes.
 
+\par\noindent\begin{minipage}{\linewidth}
+\captionof{table}{Reference dataset at the seven-year retention horizon.}\label{tab:dataset}
 \begin{tabularx}{\linewidth}{Y Y r}
 \toprule
 \textbf{Entity} & \textbf{Derivation} & \textbf{Reference count}\\
@@ -130,8 +145,9 @@ Attachments & Certifications $\times$ 20 & 462,000,000\\
 \textbf{Total modelled entities} & & \textbf{722,400,000}\\
 \bottomrule
 \end{tabularx}
+\end{minipage}\par
 
-The total is a count of the entities listed, not a prediction of all physical database rows; association tables, user accounts, audit records, RAG clauses and embeddings are not separately dimensioned here. The standards inventory covers international, national, regional, industry-specific and client-specific requirements. For context, BSI advertises access to more than 120,000 standards in its catalogue offering.\source{ref:bsi} This supports the order of magnitude of the assumed inventory, not the number used by any specific organization. Thirty structured inspection rules per standard is a modelling assumption; these need not correspond one-to-one to source-document clauses.
+The total in Table~\ref{tab:dataset} is a count of the entities listed, not a prediction of all physical database rows; association tables, user accounts, audit records, RAG clauses and embeddings are not separately dimensioned here. The standards inventory covers international, national, regional, industry-specific and client-specific requirements. For context, BSI advertises access to more than 120,000 standards in its catalogue offering.\source{ref:bsi} This supports the order of magnitude of the assumed inventory, not the number used by any specific organization. Thirty structured inspection rules per standard is a modelling assumption; these need not correspond one-to-one to source-document clauses.
 
 \clearpage
 \subsection{Attachment capacity and network demand}
@@ -146,8 +162,10 @@ f(x)=\begin{cases}
 \end{cases}
 \]
 where $b=100$, $\sigma=1.0$, $\mu=1.115611601739$ and
-$Z=\Phi((\ln b-\mu)/\sigma)\approx0.99975809$, with $\Phi$ the standard normal CDF. The location parameter is calibrated so that the conditional mean is 5 MB. Samples are drawn from the truncated distribution, not clipped at 100 MB.
+$Z=\Phi((\ln b-\mu)/\sigma)\approx0.99975809$, with $\Phi$ the standard normal CDF. The location parameter is calibrated so that the conditional mean is 5 MB. Samples are drawn from the truncated distribution, not clipped at 100 MB. Figure~\ref{fig:attachment-pdf} shows the density; Table~\ref{tab:distribution} summarizes its statistical properties.
 
+\par\noindent\begin{minipage}{\linewidth}
+\captionof{table}{Statistics and probability ranges for the synthetic attachment-size distribution.}\label{tab:distribution}
 \begin{tabularx}{\linewidth}{Y r Y r}
 \toprule
 \textbf{Statistic} & \textbf{Size (MB)} & \textbf{Size range (MB)} & \textbf{Probability}\\
@@ -162,15 +180,41 @@ p99.9 & 62.86 & & \\
 Maximum supported & 100.00 & & \\
 \bottomrule
 \end{tabularx}
+\end{minipage}\par
 
-Probabilities are rounded. The 5 MB reference attachment is the mean, not the median. Exact 5 MB and 100 MB files will be tested separately against the size-specific latency objectives; a continuous distribution has zero probability at any exact size. Byte-level rounding and the random seed will be recorded with the data-generation methodology.
+Probabilities are rounded. The 5 MB reference attachment is the mean, not the median. Exact 5 MB and 100 MB files are separate test cases for the size-specific latency objectives; a continuous distribution has zero probability at any exact size.
 
-Using decimal storage units (MB, TB, PB), the logical payload requirement is unchanged:
+\begin{center}
+\begin{minipage}{0.94\linewidth}
+\centering
+\begin{tikzpicture}
+\begin{semilogxaxis}[width=0.88\linewidth,height=5.1cm,xmin=0.1,xmax=100,ymin=0,ymax=0.25,
+ xlabel={Attachment size (MB; logarithmic scale)},ylabel={Density (per MB)},
+ xtick={0.1,0.2,0.5,1,2,5,10,20,50,100},xticklabels={0.1,0.2,0.5,1,2,5,10,20,50,100},
+ ytick={0,0.05,0.1,0.15,0.2,0.25},grid=major,grid style={muted!15},
+ tick label style={font=\footnotesize},label style={font=\small},axis line style={muted},
+ legend style={at={(0.98,0.98)},anchor=north east,draw=none,fill=white,font=\footnotesize},
+ domain=0.1:100,samples=220,log basis x=10]
+\addplot[teal,very thick] {exp(-((ln(x)-1.115611601739)^2)/2)/(0.99975809*x*sqrt(2*pi))};
+\addlegendentry{Probability density}
+\addplot[navy,dashed,thick] coordinates {(5,0) (5,0.25)};
+\addlegendentry{Mean: 5 MB}
+\addplot[muted,densely dotted,thick] coordinates {(3.05,0) (3.05,0.25)};
+\addlegendentry{Median: 3.05 MB}
+\end{semilogxaxis}
+\end{tikzpicture}
+\captionof{figure}{Synthetic attachment-size probability density, truncated at 100 MB. The horizontal axis is logarithmic; probabilities are calculated in linear size units.}\label{fig:attachment-pdf}
+\end{minipage}
+\end{center}
+
+\textbf{Storage capacity and payload bandwidth.} Using decimal storage units (MB, TB, PB), the logical payload requirement for the attachment count in Table~\ref{tab:dataset} is:
 \[
 462\times10^6\times5\ \text{MB}=2.31\ \text{PB},
 \]
 with annual additions of 66 million attachments, equivalent to 330 TB/year. This excludes redundancy, backups, metadata, temporary files and database storage.
 
+\par\noindent\begin{minipage}{\linewidth}
+\captionof{table}{Estimated application payload bandwidth by traffic profile.}\label{tab:payload}
 \begin{tabularx}{\linewidth}{Y r r r}
 \toprule
 \textbf{Payload traffic} & \textbf{Sustained} & \textbf{Peak} & \textbf{Burst}\\
@@ -180,12 +224,12 @@ Downloads (MB/s) & 12.5 & 25 & 62.5\\
 Aggregate (Mbps) & 400 & 800 & 2,000\\
 \bottomrule
 \end{tabularx}
+\end{minipage}\par
 
-These are application payload rates, not measured physical link utilization. Protocol overhead, redundancy traffic and other requests are excluded; link sizing must also consider traffic direction.
+Table~\ref{tab:payload} multiplies upload and download request rates (Table~\ref{tab:mix}) by the mean file size of 5 MB. Aggregate bandwidth is the sum of upload and download payload rates, converted from MB/s to Mbps by multiplying by eight. For sustained load, $(7.5+2.5)\times5\times8=400$ Mbps (300 Mbps uploads and 100 Mbps downloads). The same calculation gives 800 Mbps and 2,000 Mbps for the extended peak and burst. These are application payload estimates, excluding protocol overhead, redundancy traffic and other requests. The aggregate is not a one-direction link requirement; capacity is assessed separately in each direction.
 
-\clearpage
 \subsection{Performance and reliability requirements}
-The following service-level objectives are measured by operation category rather than averaged across dissimilar operations. Steady-load limits apply to both sustained (125 req/s) and extended peak (250 req/s) traffic. Latencies are end-to-end. The median (p50) describes typical performance; p95 captures tail performance.
+Each request category has its own service-level objectives (Table~\ref{tab:latency}). For example, read latency and AI completion latency are assessed separately, so fast reads cannot conceal slow analyses in a combined percentile. Steady-load limits apply to both sustained (125 req/s) and extended peak (250 req/s) traffic. Latencies are end-to-end. The median (p50) describes typical performance; p95 captures tail performance.
 
 For the 60-second burst at 625 req/s, the steady p95 becomes the burst p50, and the ratio of p95 to p50 is preserved:
 \[
@@ -194,6 +238,8 @@ L_{95,b}=\frac{L_{95,s}^2}{L_{50,s}}.
 \]
 AI completion is the sole exception: its burst p95 is explicitly limited to 12 minutes instead of the 25 minutes produced by this rule.
 
+\par\noindent\begin{minipage}{\linewidth}
+\captionof{table}{End-to-end latency objectives by operation and traffic profile.}\label{tab:latency}
 \begin{tabularx}{\linewidth}{Y r r r r}
 \toprule
 & \multicolumn{2}{c}{\textbf{Steady load}} & \multicolumn{2}{c}{\textbf{Burst load}}\\
@@ -212,12 +258,15 @@ AI analysis completion & 60 s & 5 min & 5 min & 12 min\\
 Authentication & 300 ms & 1 s & 1 s & 3.33 s\\
 \bottomrule
 \end{tabularx}
+\end{minipage}\par
 
-Attachment latency includes transfer, authorization and any applicable validation, malware scanning, hashing, storage and database operations. AI acceptance latency runs from submission to confirmation of acceptance for processing, including validation, authorization and any required registration, persistence and scheduling. Completion latency runs from submission until the result is available, including waiting, retrieval, processing, external API calls, retries and result persistence as applicable. These are behavioural requirements, not a choice of architecture. Burst latency measurements must include requests submitted during the burst even if they complete after it ends.
+Attachment latency includes transfer, authorization and any applicable validation, malware scanning, hashing, storage and database operations. AI acceptance latency runs from submission to confirmation of acceptance for processing, including validation, authorization and any required registration, persistence and scheduling. Completion latency runs from submission until the result is available, including waiting, retrieval, processing, external API calls, retries and result persistence as applicable. These are behavioural requirements, not a choice of architecture. Burst latency measurements include requests submitted during the burst even if they complete after it ends.
 
-\clearpage
+\medskip
 \textbf{Reliability objectives}
 
+\par\noindent\begin{minipage}{\linewidth}
+\captionof{table}{Success and error-rate objectives, including during bursts.}\label{tab:reliability}
 \begin{tabularx}{\linewidth}{Y r r}
 \toprule
 \textbf{Operation} & \textbf{Minimum success} & \textbf{Maximum error}\\
@@ -226,12 +275,15 @@ Non-AI operations (per category) & 99.99\% & 0.01\%\\
 AI analysis (completed outcome) & 99.9\% & 0.1\%\\
 \bottomrule
 \end{tabularx}
+\end{minipage}\par
 
-The success-rate requirements are unchanged during the burst. The AI target allows for additional uncertainty from an external API dependency. Provider errors are tracked separately; a successfully recovered analysis is assessed on its final outcome and its observed completion latency. Unexpected server errors, timeouts and unsuccessful intended operations count as failures; expected rejection of deliberately invalid requests does not. Latency percentile objectives are not individual-request deadlines. Sample counts and measurement windows must be reported, particularly for rare operations: short tests cannot establish long-term availability or precisely verify rare failure rates.
+The success-rate requirements in Table~\ref{tab:reliability} are unchanged during the burst. The AI target allows for additional uncertainty from an external API dependency. Provider errors are tracked separately; a successfully recovered analysis is assessed on its final outcome and its observed completion latency. For valid workload requests, unexpected server errors, timeouts and unsuccessful intended operations count as failures. Correct rejection responses to deliberately invalid or unauthorized requests belong to separate correctness tests and are excluded from the valid-workload error-rate denominator. Latency percentile objectives are not individual-request deadlines. Sample counts and measurement windows must be reported, particularly for rare operations: short tests cannot establish long-term availability or precisely verify rare failure rates.
 
 \medskip
-\textbf{Burst recovery:} the following limits are measured from the end of the burst while the sustained workload continues.
+\textbf{Burst recovery:} the limits in Table~\ref{tab:recovery} are measured from the end of the burst while the sustained workload continues.
 
+\par\noindent\begin{minipage}{\linewidth}
+\captionof{table}{Recovery objectives after the end of a burst.}\label{tab:recovery}
 \begin{tabularx}{\linewidth}{Y r}
 \toprule
 \textbf{Recovery metric} & \textbf{Maximum time}\\
@@ -241,16 +293,21 @@ Normal AI request acceptance responsiveness & 60 s\\
 AI processing backlog returned to pre-burst levels & 20 min\\
 \bottomrule
 \end{tabularx}
+\end{minipage}\par
 
 Normal responsiveness refers to the steady-load latency and error-rate objectives. AI backlog recovery does not require the system to have no outstanding analyses: new submissions continue at 2.5/s. The recovery measurement window and method for comparing backlog against its pre-burst level will be specified in the benchmark methodology. Operations must preserve application correctness, authorization and data integrity under concurrent access; throughput improvements do not justify weakening these guarantees.
 
 \subsection{AI and attachment test considerations}
-At 2.5 AI submissions/s, a hypothetical mean completion time of 60 s would imply about 150 outstanding analyses on average in steady state (Little's law). The p50 target of 60 s is not itself a mean; the actual mean and external provider behaviour must be measured or explicitly modelled. External provider performance, rate limits and cost constraints are not yet established. The attachment size model is defined in Section~1.6; endpoint-level sampling and the treatment of AI dependencies must be specified before mixed-workload benchmarks.
+At 2.5 AI submissions/s, a hypothetical mean completion time of 60 s would imply about 150 outstanding analyses on average in steady state (Little's law). The p50 target of 60 s is not itself a mean; the actual mean and external provider behaviour must be measured or explicitly modelled. At an estimated \texteuro{}0.05 per analysis, 1,000 real analyses cost approximately \texteuro{}50 and 10,000 cost \texteuro{}500. A 30-minute sustained-load benchmark alone would submit 4,500 analyses (approximately \texteuro{}225). Large-scale tests using the paid provider are therefore outside the planned budget.
+
+The proposed validation approach uses a controlled simulated provider to exercise AI-related load, response latency, rate limits, timeouts and failure recovery, complemented by a small number of real-provider integration tests. The 99.9\% success objective remains unchanged; simulated results cannot establish real-provider reliability or full-scale external API capacity. Exact simulation parameters, sample sizes and the paid-test budget are part of the benchmark methodology. The attachment distribution is specified in Figure~\ref{fig:attachment-pdf}.
 
 \clearpage
 \subsection{Initial experimental environment}
 Baseline measurements will use the existing personal laptop, with the application and load generator initially sharing the same physical host. Scaling decisions will follow experimental evidence rather than a preselected infrastructure. The machine is not intended to store the complete target production dataset.
 
+\par\noindent\begin{minipage}{\linewidth}
+\captionof{table}{Initial experimental host and runtime inventory.}\label{tab:environment}
 \begin{tabularx}{\linewidth}{>{\bfseries}l Y}
 \toprule
 \multicolumn{2}{l}{\textbf{Physical host}}\\
@@ -258,7 +315,7 @@ Baseline measurements will use the existing personal laptop, with the applicatio
 CPU & Intel Core i5-1235U; 10 physical cores (2 P, 8 E), 12 logical processors\\
 Memory & 16 GiB installed (2 $\times$ 8 GiB; 3200 MT/s), 15.7 GiB usable\\
 Storage & 512 GB NVMe SSD, PSEJN512GA87EC0; approx. 477 GiB volume\\
-Free disk at inventory & Approx. 27 GiB; recheck before tests\\
+Free disk at inventory & 200 GB (reported)\\
 GPU & Integrated Intel Iris Xe Graphics\\
 OS & Windows 11 Home 26H2, build 26300.10075 (reported)\\
 Physical network & Realtek RTL8822CE Wi-Fi (802.11ac); reported link 86.7 Mbps at inventory\\
@@ -275,45 +332,33 @@ Docker Compose & v2.29.2-desktop.2\\
 Virtual network & Hyper-V WSL Ethernet; 10 Gbps reported link\\
 \bottomrule
 \end{tabularx}
+\end{minipage}\par
 
-WSL resources are shared by Linux processes and Docker; they are not independent allocations. Reported link speeds are not measured throughput. Local traffic can avoid the physical Wi-Fi link, but a co-located generator competes for CPU, RAM and I/O. Resource use must therefore be monitored separately where possible. If the generator becomes a bottleneck, a separate machine may be considered. A reported 1 Gbps internet subscription is not evidence of local Ethernet capacity.
+WSL resources are shared by Linux processes and Docker; they are not independent allocations. Reported link speeds are not measured throughput. Local traffic can avoid the physical Wi-Fi link, but a co-located generator competes for CPU, RAM and I/O. Resource use of the generator and backend will be distinguished in the experimental measurements where possible. A separate machine may be considered if generator contention limits the experiment. A reported 1 Gbps internet subscription is not evidence of local Ethernet capacity.
 
-The total experimental dataset is capped at 150 GB (decimal), including PostgreSQL records and indexes, RAG documents, clauses and embeddings, and synthetic attachment payloads. Docker images, WAL, temporary files, logs and maintenance workspace are additional overhead, not part of this dataset budget. At least 200 GB of free disk space is recommended before generating the full dataset; this is preliminary planning guidance rather than a measured guarantee. Actual free space and peak disk consumption must be checked as the dataset grows. The allocation between relational data, RAG and attachments will be selected for each experiment; a uniform fraction of every production entity is not required. Run comparable tests on mains power, with consistent power settings, WSL limits, load-generator placement and minimal unrelated activity. Record the repository revision, dependency versions, database settings, container limits, dataset seed and size, and test-tool configuration alongside each experiment.
+The total experimental dataset is capped at 150 GB (decimal), including PostgreSQL records and indexes, RAG documents, clauses and embeddings, and synthetic attachment payloads. Docker images, WAL, temporary files, logs and maintenance workspace are additional overhead, not part of this dataset budget. The reported 200 GB of free disk space leaves approximately 50 GB for overhead and working space when the full dataset budget is used, although actual disk consumption will depend on the experiment. The allocation between relational data, RAG and attachments is experiment-specific; a uniform fraction of every production entity is not required.
+
+Table~\ref{tab:environment} describes the initial host and runtime inventory. Actual power settings, application and database configuration, dependency versions, dataset characteristics and load-generator placement will be reported with the baseline methodology and subsequent experiments.
 
 \clearpage
-\subsection{Validation strategy and open requirements}
-The study separates three scales so that conclusions remain supported by evidence:
+\subsection{Validation scope}
+The study distinguishes the hypothetical production requirements from the experimental configuration and the infrastructure estimated to satisfy those requirements:
 \begin{itemize}
-\item \textbf{Target production scale:} the hypothetical enterprise workload and retained-data volumes defined above.
-\item \textbf{Experimental scale:} actual hardware, software, synthetic data and offered workload used during a benchmark.
-\item \textbf{Projected scale:} the infrastructure and capacity inferred from measured behaviour and explicit architectural assumptions.
+\item \textbf{Production requirements:} the target demand, retained-data volumes and service-level objectives defined in this section.
+\item \textbf{Experimental configuration:} the hardware, software, synthetic data and workload actually used in each benchmark.
+\item \textbf{Production infrastructure estimate:} the capacity, resources and deployment configuration projected to meet the production requirements, based on measurements and explicit architectural assumptions.
 \end{itemize}
 
 The storage implementation will be exercised at reduced physical capacity, with the aim of reproducing the target attachment request rates and payload bandwidths. Meeting these rates demonstrates performance only for the tested configuration. Full logical capacity (2.31 PB), object count (462 million), annual growth and redundancy requirements will be evaluated by architectural analysis and calculations. A smaller dataset cannot establish full-scale metadata or lookup performance, and co-located testing cannot establish wide-area network performance. The same distinction applies to relational data and AI workloads.
-
-\begin{tabularx}{\linewidth}{Y Y}
-\toprule
-\textbf{Evidence to collect} & \textbf{Validation boundary}\\
-\midrule
-Throughput, latency percentiles, errors, backlog and recovery & Measured at each actual test scale and traffic profile\\
-CPU, memory, swap, storage I/O and network utilization & Measured within the recorded environment\\
-Data integrity and concurrent-operation correctness & Tested scenarios only; no blanket reliability claim\\
-Capacity, expansion and fault tolerance & Experimental evidence where feasible; otherwise explicit projections and assumptions\\
-\bottomrule
-\end{tabularx}
-
-\textbf{Open items before or during baseline preparation:}
-\begin{itemize}
-\item Define endpoint-level workload, operation parameters, data skew, synthetic entity counts and generation procedures within the 150 GB budget. The daily/weekly relationship to annual volume remains a modelling limitation.
-\item Define recovery measurement windows, backlog measurement and statistically meaningful sample sizes, including how failures and incomplete operations are recorded.
-\item Establish provider behaviour, rate limits and costs, and how external AI dependencies will be represented in reproducible tests.
-\item Confirm actual free disk capacity, available resources, software versions and baseline application configuration. Measure network capacity if it becomes relevant.
-\end{itemize}
 
 No scalability results are claimed at this stage. Subsequent sections will document baseline architecture and measurements, identified bottlenecks, independently selected designs and alternatives, implementation, controlled before/after experiments, correctness and reliability tests, final architecture and limitations. The study will use synthetic data for public experiments and will not expose original client data.
 
 % ===== Append completed case-study sections here =====
 % \section{Baseline architecture and benchmark methodology}
+% Methodology topics: endpoint mix and data skew; synthetic counts, seed, generation
+% and byte rounding; test duration, recovery windows, backlog and sample sizes;
+% provider simulation and real integration budget; actual versions, configuration,
+% resource measurements and network capacity if relevant.
 % \section{Baseline results and bottleneck analysis}
 % \section{Engineering decisions and implementation}
 % \section{Performance, correctness and reliability evaluation}
