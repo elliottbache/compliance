@@ -28,10 +28,10 @@
 {\LARGE\bfseries\color{teal} Backend Scalability Engineering}\par
 {\large\color{muted} A FastAPI and PostgreSQL case study --- Executive summary}\par
 {\small Elliott Bache \enspace | \enspace \href{https://github.com/elliottbache/compliance}{github.com/elliottbache/compliance}}\par
-{\small\color{muted} Baseline and scaling scenarios \enspace | \enspace 3 December 2026}\par
+{\small\color{muted} Requirements and scaling scenarios \enspace | \enspace 4 December 2026}\par
 \vspace{2pt}
 \section{Workload modelling and scalability requirements}
-Compliance is a Python/FastAPI and PostgreSQL application for managing inspections, findings, regulatory requirements and attachments. This independent scalability extension of the original professional application evaluates how the backend could serve a hypothetical multinational Testing, Inspection and Certification (TIC) organization. The first release targets self-managed infrastructure; a subsequent release will investigate AWS. The figures below are \textbf{design targets, not achieved benchmark results or measured production traffic.}
+Compliance is a Python/FastAPI and PostgreSQL application for managing inspections, findings, regulatory requirements and attachments. This independent scalability extension of the original professional application investigates scalability, resilience and high availability for a backend that could serve a hypothetical multinational Testing, Inspection and Certification (TIC) organization. The first release targets self-managed infrastructure; a subsequent release will investigate AWS. The figures below are \textbf{design targets, not achieved benchmark results or measured production traffic.}
 
 \textbf{Demand model.} The publicly reported workforce of \href{https://www.sgs.com/en/our-company/about-sgs}{SGS} provides a reference, not actual traffic data. The model assumes 85\% application access, 25\% active participation, one request/min per active user and one active time region at a time, retaining conservative rounding at multinational scale. Traffic comprises 68\% simple reads, 14\% complex queries, 7\% writes, 6\% uploads, 2\% downloads, 2\% AI and 1\% authentication.
 
@@ -69,10 +69,35 @@ AI analysis completion & 60 s & 5 min & 5 min & 12 min\\
 {\small\color{muted}Each operation category is evaluated separately, even where targets coincide.}\par
 \textbf{Reliability and recovery.} Success targets are 99.99\% per non-AI category and 99.9\% for completed AI analyses, including bursts. Following a burst, normal API responsiveness and non-AI outstanding work must recover within 60 s; the AI backlog must return to pre-burst levels within 20 min. Authorization, correctness and data integrity remain essential.
 
+\newpage
+\section{Resilience and high-availability requirements}
+Engineering scope expands progressively: medium businesses target scalability with safe error handling, correctness, security and normal-operation reliability; large businesses add resilience; the multinational adds high availability and automatic application recovery. Seven isolated component-failure scenarios are specified for sustained workload. These are study requirements, not demonstrated recovery capabilities.
+
+\textbf{Failure duration and maximum service interruption.} Interruption includes any application recovery needed to resume the affected operation; it need not last as long as the original component failure.
+\par\noindent\begin{tabularx}{\linewidth}{Y r r r r}
+\toprule
+ & \multicolumn{2}{c}{\textbf{Large}} & \multicolumn{2}{c}{\textbf{Multinational}}\\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+\textbf{Scenario} & \textbf{Fault} & \textbf{Interruption} & \textbf{Fault} & \textbf{Interruption}\\
+\midrule
+AI API unavailable & 20 min & 0 & 20 min & 0\\
+AI API returns 5xx & 20 min & 0 & 20 min & 0\\
+Database unavailable & 10 min & 11 min & 20 min & 2 min\\
+One FastAPI worker down & 5 min & 1 min & 10 min & 0\\
+Storage full & 60 min & 61 min & 120 min & 5 min\\
+Storage unavailable & 10 min & 11 min & 20 min & 1 min\\
+ClamAV unavailable & 20 min & 20 min & 40 min & 10 min\\
+\bottomrule
+\end{tabularx}\par
+{\small\color{muted} AI and ClamAV interruption limits refer to request acceptance, not completion or file availability.}\par
+\textbf{Recovery and isolation.} The large business permits manual application recovery except for AI provider failures; the multinational requires automatic application recovery. Immediate recovery is assumed to finish in 60 s. At multinational scale, database performance must return to normal within 5 min after service resumes; the 2 min interruption limit remains independent. Worker failure at either scale and multinational storage failures allow at most a 10\% increase over measured pre-failure latency after the interruption. Normal error-rate targets exclude permitted interruptions for affected operations only; controlled fault-induced errors must return within 1 s. Unaffected operations retain their normal targets subject to the worker-failure allowance. Data integrity and authorization remain mandatory.
+
+\textbf{Deferred operations.} AI requests continue to be accepted normally; the backlog must return to its normal level within 30 min of provider restoration. During ClamAV outages, uploads are accepted under normal latency and reliability targets outside the permitted interruption, but unscanned files remain quarantined. The scanning backlog must recover within 10 min (large) or 20 min (multinational) after restoration. Normal quantitative resource-growth limits are suspended during faults, but resource consumption and outstanding work are monitored.
+
 \section{Baseline architecture and benchmark methodology}
 \textbf{Baseline.} FastAPI, SQLAlchemy, PostgreSQL/pgvector, React/Vite, Caddy, host attachment storage, ClamAV and Anthropic/Ollama are documented in the existing deployment. The proposed pre-scaling baseline is release \texttt{v1.1.0} (publication pending).
 
-\textbf{Incremental scaling methodology.} Three business scenarios model organizational growth from 150 to 4,000 and ultimately 100,000 employees. At each stage, the existing architecture is benchmarked before introducing changes. Request rates and dataset sizes are varied independently to isolate performance bottlenecks. Architectural improvements are driven by measured limitations and evaluated through controlled before-and-after comparisons against consistent performance and reliability requirements.
+\textbf{Incremental scaling methodology.} Three business scenarios model organizational growth from 150 to 4,000 and ultimately 100,000 employees. At each stage, the existing architecture is benchmarked before introducing changes. Request rates and dataset sizes are varied independently to isolate performance bottlenecks. Architectural improvements are driven by measured limitations and evaluated through controlled before-and-after comparisons. Short tests support incremental investigation; extended validation is planned at major milestones and stage completion. Failure injection begins at the large stage and is repeated at multinational scale, separately from normal reliability testing.
 
 \textbf{Experimental scope.} Initial benchmarks use a single Intel i5-1235U laptop (10 cores, 12 threads, 16 GiB RAM, 512 GB NVMe), with Docker under WSL2 (8 GiB configured RAM, 4 GiB swap) and a co-located load generator. The synthetic dataset is capped at 150 GB. Performance is tested at feasible physical scale; full production capacity is assessed separately through architectural analysis. AI load tests use a proposed simulated provider plus limited real-API integration tests; simulated reliability cannot establish real-provider reliability.
 

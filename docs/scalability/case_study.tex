@@ -32,18 +32,18 @@
 \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
 \newcommand{\source}[1]{\textsuperscript{\ref{#1}}}
 \begin{document}
-% Evolving case study. Section 2 currently describes the documented baseline architecture.
+% Evolving case study. Requirements and incremental methodology through Section 2.2.
 {\Huge\bfseries\color{teal} Backend Scalability Engineering}\par
 {\Large\color{muted} A FastAPI and PostgreSQL case study}\par
 \vspace{2pt}
 {\normalsize Elliott Bache \enspace | \enspace \href{https://github.com/elliottbache/compliance}{github.com/elliottbache/compliance}}\par
-{\small\color{muted} 3 December 2026 \enspace | \enspace Baseline and scaling scenarios, v0.5}\par
+{\small\color{muted} 4 December 2026 \enspace | \enspace Requirements and scaling scenarios, v0.6}\par
 \vspace{4pt}
-\section{Workload modelling and scalability requirements}
+\section{Workload modelling and system requirements}
 \subsection{Context and scope}
 Compliance is a Python/FastAPI and PostgreSQL application for managing clients, sites, inspection events, findings, regulatory requirements and supporting attachments. The original professional application was designed for a small-scale operational environment. This independent extension investigates how the backend could serve a hypothetical multinational Testing, Inspection and Certification (TIC) organization. It is not a scaling engagement performed for the original client or for the reference organization.
 
-The objective is to establish measurable requirements, benchmark the existing implementation, identify bottlenecks and evaluate architectural improvements against repeatable workloads. All workloads and data volumes below are modelled targets, not observed production traffic or achieved benchmark results. The first scalability release targets self-managed infrastructure, without cloud infrastructure services; a subsequent release will investigate deployment and scaling on AWS. The external AI API remains an application dependency in both phases. No scaling architecture has yet been selected.
+The objective is to establish measurable requirements, benchmark the existing implementation, identify bottlenecks and evaluate architectural improvements against repeatable workloads. All workloads and data volumes below are modelled targets, not observed production traffic or achieved benchmark results. The first scalability release targets self-managed infrastructure, without cloud infrastructure services; a subsequent release will investigate deployment and scaling on AWS. The external AI API remains an application dependency in both phases. The study also introduces explicit resilience and high-availability requirements as the target organization grows. No scaling architecture has yet been selected.
 
 \subsection{Reference organization and demand model}
 SGS reports more than 100,000 employees and operations in 115 countries.\source{ref:sgs} Its publicly reported workforce provides an order-of-magnitude reference for this study; no internal SGS operational or traffic data is used. Table~\ref{tab:demand} translates the reference workforce into API demand using independent modelling assumptions.
@@ -228,7 +228,7 @@ Aggregate (Mbps) & 400 & 800 & 2,000\\
 Table~\ref{tab:payload} multiplies upload and download request rates (Table~\ref{tab:mix}) by the mean file size of 5 MB. Aggregate bandwidth is the sum of upload and download payload rates, converted from MB/s to Mbps by multiplying by eight. For sustained load, $(7.5+2.5)\times5\times8=400$ Mbps (300 Mbps uploads and 100 Mbps downloads). The same calculation gives 800 Mbps and 2,000 Mbps for the extended peak and burst. These are application payload estimates, excluding protocol overhead, redundancy traffic and other requests. The aggregate is not a one-direction link requirement; capacity is assessed separately in each direction.
 
 \subsection{Performance and reliability requirements}
-Each request category has its own service-level objectives (Table~\ref{tab:latency}). For example, read latency and AI completion latency are assessed separately, so fast reads cannot conceal slow analyses in a combined percentile. Steady-load limits apply to both sustained (125 req/s) and extended peak (250 req/s) traffic. Latencies are end-to-end. The median (p50) describes typical performance; p95 captures tail performance.
+Each request category has its own service-level objectives (Table~\ref{tab:latency}). For example, read latency and AI completion latency are assessed separately, so fast reads cannot conceal slow analyses in a combined percentile. Steady-load limits apply to both sustained (125 req/s) and extended peak (250 req/s) traffic in the reference scenario, with equivalent relative profiles for the smaller scenarios. Latencies are end-to-end. The median (p50) describes typical performance; p95 captures tail performance.
 
 For the 60-second burst at 625 req/s, the steady p95 becomes the burst p50, and the ratio of p95 to p50 is preserved:
 \[
@@ -276,7 +276,7 @@ AI analysis (completed outcome) & 99.9\% & 0.1\%\\
 \end{tabularx}
 \end{minipage}\par
 
-The success-rate requirements in Table~\ref{tab:reliability} are unchanged during the burst. The AI target allows for additional uncertainty from an external API dependency. Provider errors are tracked separately; a successfully recovered analysis is assessed on its final outcome and its observed completion latency. For valid workload requests, unexpected server errors, timeouts and unsuccessful intended operations count as failures. Correct rejection responses to deliberately invalid or unauthorized requests belong to separate correctness tests and are excluded from the valid-workload error-rate denominator. Latency percentile objectives are not individual-request deadlines. Sample counts and measurement windows must be reported, particularly for rare operations: short tests cannot establish long-term availability or precisely verify rare failure rates.
+The success-rate requirements in Table~\ref{tab:reliability} are unchanged during the burst. Deliberate failure scenarios have separate interruption and recovery requirements (Section~\ref{sec:resilience}). The AI target allows for additional uncertainty from an external API dependency. Provider errors are tracked separately; a successfully recovered analysis is assessed on its final outcome and its observed completion latency. For valid workload requests, unexpected server errors, timeouts and unsuccessful intended operations count as failures. Correct rejection responses to deliberately invalid or unauthorized requests belong to separate correctness tests and are excluded from the valid-workload error-rate denominator. Latency percentile objectives are not individual-request deadlines. Sample counts and measurement windows must be reported, particularly for rare operations: short tests cannot establish long-term availability or precisely verify rare failure rates.
 
 \medskip
 \textbf{Burst recovery:} the limits in Table~\ref{tab:recovery} are measured from the end of the burst while the sustained workload continues.
@@ -296,10 +296,113 @@ AI processing backlog returned to pre-burst levels & 20 min\\
 
 Normal responsiveness refers to the steady-load latency and error-rate objectives. AI backlog recovery does not require the system to have no outstanding analyses: new submissions continue at 2.5/s. The recovery measurement window and method for comparing backlog against its pre-burst level will be specified in the benchmark methodology. Operations must preserve application correctness, authorization and data integrity under concurrent access; throughput improvements do not justify weakening these guarantees.
 
+
 \subsection{AI and attachment test considerations}
 At 2.5 AI submissions/s, a hypothetical mean completion time of 60 s would imply about 150 outstanding analyses on average in steady state (Little's law). The p50 target of 60 s is not itself a mean; the actual mean and external provider behaviour must be measured or explicitly modelled. At an estimated \texteuro{}0.05 per analysis, 1,000 real analyses cost approximately \texteuro{}50 and 10,000 cost \texteuro{}500. A 30-minute sustained-load benchmark alone would submit 4,500 analyses (approximately \texteuro{}225). Large-scale tests using the paid provider are therefore outside the planned budget.
 
 The proposed validation approach uses a controlled simulated provider to exercise AI-related load, response latency, rate limits, timeouts and failure recovery, complemented by a small number of real-provider integration tests. The 99.9\% success objective remains unchanged; simulated results cannot establish real-provider reliability or full-scale external API capacity. Exact simulation parameters, sample sizes and the paid-test budget are part of the benchmark methodology. The attachment distribution is specified in Figure~\ref{fig:attachment-pdf}.
+
+
+\clearpage
+\subsection{Resilience and high-availability requirements}\label{sec:resilience}
+The three business scenarios defined in Section~\ref{sec:incremental} progressively extend the scope of the study. The medium business must satisfy the scalability, normal-operation reliability, correctness and security requirements, including safe error handling, but has no dedicated failure-injection acceptance targets. The large business adds resilience under component failures, including controlled degradation, preservation of data and recovery. The multinational adds high availability: for internal failures, the affected service must resume within a specified interruption limit even if the original component remains unavailable. External AI completion remains dependent on the external provider. This progression is a study design choice rather than a universal requirement for organizations of these sizes.
+
+\textbf{Common failure requirements.} Seven scenarios are defined in Tables~\ref{tab:failure-large}--\ref{tab:failure-multi-behaviour}. They specify the required behaviour under sustained traffic at the corresponding business scale, without prescribing the recovery architecture.
+\begin{itemize}
+\item Failure duration is the interval for which the injected component fault persists. Maximum service interruption is the maximum interval of user-visible unavailability of the affected operation, including any recovery required to resume service. Recovery after restoration refers to recovery once the original component is restored, except where a separate service-performance recovery deadline is specified. A recovery described as immediate is assumed to finish in 60 s.
+\item Normal latency and error-rate requirements continue for unaffected operations, except for the explicit worker-failure latency allowance. During the permitted interruption, affected operations may fail safely; these failures are excluded from the normal error-rate acceptance calculation for the affected category only. Requests failing because of the fault must return a controlled error within 1 s. Failures beyond the permitted interruption are counted; failure-injection results are separate from normal-operation reliability results.
+\item Where a 10\% latency increase is permitted, the reference is the measured pre-failure latency (corresponding operation and percentile), not the absolute limits in Table~\ref{tab:latency}. The normal error-rate requirement still applies outside the permitted interruption. Normal performance is required again after recovery.
+\item Normal-operation memory, queue and connection-pool growth limits do not apply during the injected failure. Resource consumption and outstanding work are nevertheless monitored; scenario-specific backlog clearance deadlines remain applicable. Failure of one component must not cause unrelated operations to fail or exhaust their resources.
+\item Full data integrity and authorization apply throughout: no loss of committed records or accepted work, unintended duplicates, partial unintended changes, corrupted attachments or unauthorized access. Manual intervention refers to application recovery, not to resolving the injected component fault itself.
+\end{itemize}
+
+\textbf{Deferred operations.} During both AI provider failures, the backend continues accepting new analyses at normal acceptance latency and reliability. Analyses cannot complete through the unavailable or failing provider; accepted work accumulates and must return to the normal backlog level within 30 min of provider restoration. The duration of external completion unavailability is provider-dependent and is not an internal service-interruption allowance. Accepted work must retain the correct inspection association and must not be lost or unintentionally duplicated.
+
+During ClamAV outages, upload acceptance and attachment availability are distinct. Uploads are safely stored in quarantine and acknowledged under normal upload latency and reliability objectives outside the permitted acceptance interruption (Table~\ref{tab:latency}). Unscanned files must not be downloadable. The scanning backlog must return to its normal level within the scenario-specific clearance time after ClamAV restoration; the normal availability latency is suspended for files awaiting a scan during the outage and backlog recovery.
+
+\clearpage
+\textbf{Large business: resilience (4,000 employees)}
+
+\begin{minipage}{\linewidth}
+\captionof{table}{Large-business failure durations, interruption limits and recovery deadlines.}\label{tab:failure-large}
+\small
+\begin{tabularx}{\linewidth}{Y r r Y c}
+\toprule
+\textbf{Failure scenario} & \textbf{Duration} & \textbf{Max. interruption} & \textbf{Recovery after restoration} & \textbf{Manual}\\
+\midrule
+AI API unavailable & 20 min & None (acceptance) & 30 min backlog & No\\
+AI API returns 5xx & 20 min & None (acceptance) & 30 min backlog & No\\
+Database unavailable & 10 min & 11 min & 1 min & Yes\\
+One FastAPI worker down & 5 min & 1 min & 1 min & Yes\\
+Storage full & 60 min & 61 min & 1 min & Yes\\
+Storage unavailable & 10 min & 11 min & 1 min & Yes\\
+ClamAV unavailable & 20 min & 20 min (acceptance) & 10 min backlog & Yes\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+The database and storage interruption limits include the additional one-minute application recovery allowance. The AI and scanning backlog deadlines refer to a return to the normal outstanding-work level, not to an empty system under continuing demand. Attachment availability during a scanning outage follows the deferred-operation rule above.
+
+\begin{minipage}{\linewidth}
+\captionof{table}{Large-business operation and resource requirements during component failures.}\label{tab:failure-large-behaviour}
+\small
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{0.25\linewidth} Y Y}
+\toprule
+\textbf{Failure scenario} & \textbf{Affected operations} & \textbf{Other operations and resources}\\
+\midrule
+AI API unavailable or returns 5xx & Normal request acceptance; completion deferred. & Other operations normal; AI backlog accumulates.\\
+Database unavailable & Database-dependent requests cannot proceed; controlled failure until recovery. & No normal service assumed for database-dependent workload; resource use monitored.\\
+One FastAPI worker down & After permitted interruption, latency increase at most 10\%; normal error rate. & Same latency allowance and normal error rate for remaining operations; normal resource use expected.\\
+Storage full & Attachment metadata can be added; file upload fails safely. & Other operations normal; normal resource use expected.\\
+Storage unavailable & File-dependent operations fail safely until recovery. & Other operations normal; normal resource use expected.\\
+ClamAV unavailable & Normal upload acceptance outside permitted interruption; files held in quarantine. & Other operations normal; scanning backlog accumulates.\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+Normal resource use in the table is a qualitative expectation, not the normal-operation quantitative growth thresholds during the fault. The permitted metadata-only operation during storage exhaustion must not falsely indicate that a file has been uploaded successfully.
+
+\clearpage
+\textbf{Multinational: resilience and high availability (100,000 employees)}
+
+\begin{minipage}{\linewidth}
+\captionof{table}{Multinational failure durations, interruption limits and recovery deadlines.}\label{tab:failure-multi}
+\small
+\begin{tabularx}{\linewidth}{Y r r Y c}
+\toprule
+\textbf{Failure scenario} & \textbf{Duration} & \textbf{Max. interruption} & \textbf{Recovery deadline} & \textbf{Manual}\\
+\midrule
+AI API unavailable & 20 min & None (acceptance) & 30 min backlog & No\\
+AI API returns 5xx & 20 min & None (acceptance) & 30 min backlog & No\\
+Database unavailable & 20 min & 2 min & 5 min to normal performance$^{*}$ & No\\
+One FastAPI worker down & 10 min & 0 min & 1 min & No\\
+Storage full & 120 min & 5 min & 1 min & No\\
+Storage unavailable & 20 min & 1 min & 1 min & No\\
+ClamAV unavailable & 40 min & 10 min (acceptance) & 20 min backlog & No\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+{\small $^{*}$ The database performance recovery deadline is interpreted as five minutes after service resumes, without waiting for restoration of the failed database component. The two-minute interruption limit remains independent; errors after it expires are counted against the normal error-rate target. The remaining recovery deadlines are measured after restoration of the failed component.}
+
+\begin{minipage}{\linewidth}
+\captionof{table}{Multinational operation and resource requirements during component failures.}\label{tab:failure-multi-behaviour}
+\small
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{0.25\linewidth} Y Y}
+\toprule
+\textbf{Failure scenario} & \textbf{Affected operations} & \textbf{Other operations and resources}\\
+\midrule
+AI API unavailable or returns 5xx & Normal request acceptance; completion deferred. & Other operations normal; AI backlog accumulates.\\
+Database unavailable & Service resumes within 2 min; normal latency and error-rate performance restored within the specified recovery deadline. & Other operations normal; normal resource use expected.\\
+One FastAPI worker down & No service interruption; latency increase at most 10\%; normal error rate. & Same latency allowance and normal error rate for remaining operations; normal resource use expected.\\
+Storage full & After permitted interruption, uploads resume; latency increase at most 10\%; normal error rate. & Other operations normal; normal resource use expected.\\
+Storage unavailable & After permitted interruption, file-dependent operations resume; latency increase at most 10\%; normal error rate. & Other operations normal; normal resource use expected.\\
+ClamAV unavailable & Normal upload acceptance outside permitted interruption; files held in quarantine. & Other operations normal; scanning backlog accumulates.\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+For the storage and database failures, the maximum interruption is shorter than the component failure duration: restoring the failed component is not a prerequisite for resuming the affected service. ClamAV unavailability instead permits deferred scanning without relaxing the requirement to quarantine unscanned files. The requirements apply to the specified isolated failure scenarios; simultaneous component failures and whole-site disasters are not dimensioned in this study.
 
 \clearpage
 \subsection{Initial experimental environment}
@@ -383,7 +486,7 @@ The architectural reference is the public repository README for the pre-scaling 
 
 
 \clearpage
-\subsection{Incremental scaling methodology}
+\subsection{Incremental scaling methodology}\label{sec:incremental}
 The enterprise requirements in Section~1 remain the final objective. Three business scenarios model progressive organizational growth: a medium business with 150 employees, a large business with 4,000 employees, and a multinational with 100,000 employees. The scenarios assume one, two and three equally populated time regions respectively, with one active region at a time.
 
 The reference demand model retains the conservative rounding in Section~1. For workforce $N$ and number of regions $r$, the sustained rate is scaled from the multinational reference as
@@ -394,6 +497,7 @@ All retained-data volumes scale with workforce, not the number of time regions. 
 
 \par\noindent\begin{minipage}{\linewidth}
 \captionof{table}{Business scenarios and target workloads.}\label{tab:scenarios}
+\small\renewcommand{\arraystretch}{1.0}
 \begin{tabularx}{\linewidth}{Y r r r}
 \toprule
 \textbf{Parameter} & \textbf{Medium} & \textbf{Large} & \textbf{Multinational}\\
@@ -423,9 +527,11 @@ Burst payload (Mbps) & 9 & 120 & 2,000\\
 \end{tabularx}
 \end{minipage}\par
 
-The request mix, attachment size distribution, seven-year retention horizon, latency objectives, success rates and recovery requirements are unchanged across scenarios. Table~\ref{tab:scenarios} specifies production targets, not the physical dataset or measured performance. Even the medium scenario exceeds the initial host's attachment capacity. Experiments therefore use reduced physical datasets where necessary, within the stated 150 GB budget; the gap to full-scale capacity is assessed separately.
+The request mix, attachment size distribution, seven-year retention horizon, normal-operation latency objectives, success rates and burst recovery requirements are unchanged across scenarios. Failure-specific requirements vary by stage (Section~\ref{sec:resilience}). Table~\ref{tab:scenarios} specifies production targets, not the physical dataset or measured performance. Even the medium scenario exceeds the initial host's attachment capacity. Experiments therefore use reduced physical datasets where necessary, within the stated 150 GB budget; the gap to full-scale capacity is assessed separately.
 
-At each stage, the existing architecture is benchmarked before changes are evaluated. Controlled comparisons vary workload and dataset size independently where necessary. Measured limitations guide the subsequent investigation and any independently selected architectural changes. The specific experimental configuration and benchmark procedure will be recorded separately.
+\textbf{Progressive engineering scope.} The medium stage focuses on scalability, with correctness, security, reliability and safe error handling mandatory. The large stage adds resilience and controlled recovery (Tables~\ref{tab:failure-large} and~\ref{tab:failure-large-behaviour}). The multinational stage adds high availability and automatic application recovery (Tables~\ref{tab:failure-multi} and~\ref{tab:failure-multi-behaviour}). Each stage builds on the preceding architecture.
+
+At each stage, the existing architecture is benchmarked before changes are evaluated. Workload and dataset size are varied independently where necessary; measured limitations guide architectural changes. Short benchmarks support incremental investigation, with extended validation at major milestones and stage completion. Failure injection begins at the large stage and is repeated at the multinational stage, separately from normal reliability testing. Section~2.3 will define the common procedures.
 
 % Subsequent methodology subsections will be added after the experimental design is agreed.
 

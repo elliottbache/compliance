@@ -66,11 +66,11 @@ as an official compliance decision.
 
 ## Backend Scalability Engineering
 
-An independent scalability extension of the original professional Compliance application investigates how a Python/FastAPI and PostgreSQL backend could support a multinational Testing, Inspection and Certification (TIC) organization. The study covers workload modelling, load testing, database performance, concurrency, storage scalability and reliability, with architectural decisions driven by measured bottlenecks.
+An independent scalability extension of the original professional Compliance application investigates how a Python/FastAPI and PostgreSQL backend could support a multinational Testing, Inspection and Certification (TIC) organization. The study covers workload modelling, load testing, database performance, concurrency, storage scalability, reliability, resilience and high availability, with architectural decisions driven by measured bottlenecks.
 
 The first phase targets self-managed infrastructure, followed by a planned AWS deployment and scaling study.
 
-**Current status:** Workload modelling, scalability requirements, baseline architecture and three incremental business scenarios defined. Baseline benchmarking and architectural improvements are pending. The figures below are design targets, not measured production traffic or achieved performance results.
+**Current status:** Workload modelling, scalability, resilience and high-availability requirements, baseline architecture and incremental scaling methodology defined. Baseline benchmarking and architectural improvements are pending. The figures below are design targets, not measured production traffic or achieved performance results.
 
 ### Workload and Data Volume
 
@@ -115,11 +115,45 @@ Retained-data volumes scale proportionally with workforce, assuming seven years 
 
 Steady targets apply to sustained and extended peak loads. Each operation category is evaluated separately, including categories with identical latency targets. Success-rate targets are 99.99% per non-AI category and 99.9% for completed AI analyses, including during bursts. Normal API responsiveness and non-AI outstanding work must recover within 60 seconds after a burst; the AI backlog must return to pre-burst levels within 20 minutes.
 
+### Resilience and High Availability
+
+The three stages progressively extend the engineering scope:
+
+- **Medium:** Scalability, with mandatory correctness, security, normal-operation reliability and safe error handling.
+- **Large:** Scalability and resilience, including controlled degradation, data integrity and recovery under component failures.
+- **Multinational:** Scalability, resilience and high availability, with automatic application recovery and bounded interruption even when an internal component remains unavailable.
+
+Seven isolated failures will be tested under sustained traffic at the large and multinational stages. These are acceptance targets, not measured results.
+
+| Failure scenario | Large: fault duration | Large: max. interruption | Multinational: fault duration | Multinational: max. interruption |
+| --- | ---: | ---: | ---: | ---: |
+| AI API unavailable | 20 min | 0 (acceptance) | 20 min | 0 (acceptance) |
+| AI API returns 5xx | 20 min | 0 (acceptance) | 20 min | 0 (acceptance) |
+| Database unavailable | 10 min | 11 min | 20 min | 2 min |
+| One FastAPI worker down | 5 min | 1 min | 10 min | 0 |
+| Storage full | 60 min | 61 min | 120 min | 5 min |
+| Storage unavailable | 10 min | 11 min | 20 min | 1 min |
+| ClamAV unavailable | 20 min | 20 min (acceptance) | 40 min | 10 min (acceptance) |
+
+**Common failure requirements**
+
+- **Recovery:** Immediate recovery is assumed to finish in 60 seconds. The multinational database must recover normal performance within five minutes after service resumes.
+- **Latency:** Worker failures at either scale and multinational storage failures permit at most a 10% latency increase over the measured pre-failure latency after the interruption. Unaffected operations retain normal targets subject to the worker-failure allowance.
+- **Error handling:** Normal error-rate targets exclude only permitted interruptions for affected operations. Fault-induced failed requests must return a controlled error within one second.
+- **Data integrity and security:** Data integrity and authorization requirements apply throughout.
+- **Manual intervention:** Manual application recovery is allowed at the large stage except for AI provider failures, and is not allowed at the multinational stage.
+- **Resource consumption:** Normal quantitative resource-growth limits are suspended during failures, but resource use and outstanding work are monitored.
+
+**Deferred processing requirements**
+
+- **AI analysis:** AI requests must continue to be accepted normally during provider outages. The backlog must return to its normal level within 30 minutes of provider restoration. External AI completion remains provider-dependent.
+- **Attachment scanning:** During ClamAV outages, uploads must meet normal acceptance targets outside the permitted interruption. Unscanned attachments remain quarantined. The scanning backlog must return to its normal level within 10 minutes (large) or 20 minutes (multinational) after restoration.
+
 ### Baseline Architecture and Benchmarking Scope
 
 The documented baseline uses FastAPI, SQLAlchemy, PostgreSQL/pgvector, React/Vite, Caddy, host attachment storage, ClamAV and Anthropic/Ollama. The proposed pre-scaling baseline is `v1.1.0` (release publication pending).
 
-**Incremental scaling methodology.** Three business scenarios model organizational growth from 150 to 4,000 and ultimately 100,000 employees. At each stage, the existing architecture is benchmarked before introducing changes. Request rates and dataset sizes are varied independently to isolate performance bottlenecks. Architectural improvements are driven by measured limitations and evaluated through controlled before-and-after comparisons against consistent performance and reliability requirements.
+**Incremental scaling methodology.** Three business scenarios model organizational growth from 150 to 4,000 and ultimately 100,000 employees. At each stage, the existing architecture is benchmarked before introducing changes. Request rates and dataset sizes are varied independently to isolate performance bottlenecks. Architectural improvements are driven by measured limitations and evaluated through controlled before-and-after comparisons against common normal-operation targets and stage-specific failure requirements. Short tests support incremental investigation; extended validation is planned at major milestones and stage completion. Failure injection begins at the large stage and is repeated at the multinational stage, separately from normal reliability testing.
 
 Initial experiments target a single Intel Core i5-1235U laptop (10 cores, 12 logical processors, 16 GiB RAM, 512 GB NVMe SSD) using Docker and WSL2 (8 GiB configured memory, 4 GiB swap), with a co-located load generator and a maximum 150 GB synthetic dataset.
 
@@ -131,6 +165,7 @@ Performance, correctness and recovery will be evaluated experimentally at feasib
 - [Executive summary (PDF)](docs/scalability/executive_summary.pdf)
 
 The case study will be updated with baseline measurements, bottleneck analysis, architectural decisions, reproducible benchmarks, before/after results and production infrastructure estimates as the study progresses.
+
 
 
 ## Demo
