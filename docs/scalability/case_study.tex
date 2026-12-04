@@ -32,12 +32,12 @@
 \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
 \newcommand{\source}[1]{\textsuperscript{\ref{#1}}}
 \begin{document}
-% Evolving case study. Requirements and incremental methodology through Section 2.2.
+% Evolving case study. Requirements and common testing methodology through Section 2.3.
 {\Huge\bfseries\color{teal} Backend Scalability Engineering}\par
 {\Large\color{muted} A FastAPI and PostgreSQL case study}\par
 \vspace{2pt}
 {\normalsize Elliott Bache \enspace | \enspace \href{https://github.com/elliottbache/compliance}{github.com/elliottbache/compliance}}\par
-{\small\color{muted} 4 December 2026 \enspace | \enspace Requirements and scaling scenarios, v0.6}\par
+{\small\color{muted} 4 December 2026 \enspace | \enspace Requirements and testing methodology, v0.8}\par
 \vspace{4pt}
 \section{Workload modelling and system requirements}
 \subsection{Context and scope}
@@ -307,6 +307,34 @@ The proposed validation approach uses a controlled simulated provider to exercis
 \subsection{Resilience and high-availability requirements}\label{sec:resilience}
 The three business scenarios defined in Section~\ref{sec:incremental} progressively extend the scope of the study. The medium business must satisfy the scalability, normal-operation reliability, correctness and security requirements, including safe error handling, but has no dedicated failure-injection acceptance targets. The large business adds resilience under component failures, including controlled degradation, preservation of data and recovery. The multinational adds high availability: for internal failures, the affected service must resume within a specified interruption limit even if the original component remains unavailable. External AI completion remains dependent on the external provider. This progression is a study design choice rather than a universal requirement for organizations of these sizes.
 
+
+\begin{minipage}{\linewidth}
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,every node/.style={font=\small}, lab/.style={anchor=east,align=right,text=muted}, good/.style={fill=teal!22,draw=teal}, bad/.style={fill=red!16,draw=red!60!black}, warn/.style={fill=orange!18,draw=orange!70!black}]
+\draw[->,thick,muted] (0,0) -- (12.6,0) node[right]{Time};
+\foreach \x/\lbl in {0/0,2/2 min,5/5 min,8/8 min,11/11 min}{\draw[muted] (\x,0.08) -- (\x,-0.08) node[below=3pt]{\scriptsize \lbl};}
+\node[lab] at (-0.2,1.35) {Resilience\\(large stage)};
+\node[lab] at (-0.2,0.45) {High availability\\(multinational stage)};
+\draw[good] (0.2,1.08) rectangle (2.0,1.62);
+\draw[bad] (2.0,1.08) rectangle (10.8,1.62);
+\draw[good] (10.8,1.08) rectangle (12.0,1.62);
+\node at (1.1,1.35) {Normal};
+\node[align=center] at (6.4,1.35) {Service unavailable while\\the failed component remains down};
+\node at (11.4,1.35) {Recovered};
+\draw[good] (0.2,0.18) rectangle (2.0,0.72);
+\draw[bad] (2.0,0.18) rectangle (4.0,0.72);
+\draw[warn] (4.0,0.18) rectangle (9.5,0.72);
+\draw[bad] (9.5,0.18) rectangle (10.8,0.72);
+\draw[good] (10.8,0.18) rectangle (12.0,0.72);
+\node at (1.1,0.45) {Normal};
+\node[align=center] at (3.0,0.45) {Allowed\\interruption};
+\node[align=center] at (6.75,0.45) {Service resumed while the\\original component is still unavailable};
+\node[align=center] at (10.15,0.45) {Original\\component restored};
+\node at (11.4,0.45) {Normal};
+\end{tikzpicture}
+\captionof{figure}{Illustrative difference between resilience and high availability. In the resilience case, recovery begins only after the failed component is restored. In the high-availability case, service resumes before the original component has recovered; the example timings are illustrative only.}\label{fig:resilience-vs-ha}
+\end{minipage}\par
+
 \textbf{Common failure requirements.} Seven scenarios are defined in Tables~\ref{tab:failure-large}--\ref{tab:failure-multi-behaviour}. They specify the required behaviour under sustained traffic at the corresponding business scale, without prescribing the recovery architecture.
 \begin{itemize}
 \item Failure duration is the interval for which the injected component fault persists. Maximum service interruption is the maximum interval of user-visible unavailability of the affected operation, including any recovery required to resume service. Recovery after restoration refers to recovery once the original component is restored, except where a separate service-performance recovery deadline is specified. A recovery described as immediate is assumed to finish in 60 s.
@@ -531,7 +559,160 @@ The request mix, attachment size distribution, seven-year retention horizon, nor
 
 \textbf{Progressive engineering scope.} The medium stage focuses on scalability, with correctness, security, reliability and safe error handling mandatory. The large stage adds resilience and controlled recovery (Tables~\ref{tab:failure-large} and~\ref{tab:failure-large-behaviour}). The multinational stage adds high availability and automatic application recovery (Tables~\ref{tab:failure-multi} and~\ref{tab:failure-multi-behaviour}). Each stage builds on the preceding architecture.
 
-At each stage, the existing architecture is benchmarked before changes are evaluated. Workload and dataset size are varied independently where necessary; measured limitations guide architectural changes. Short benchmarks support incremental investigation, with extended validation at major milestones and stage completion. Failure injection begins at the large stage and is repeated at the multinational stage, separately from normal reliability testing. Section~2.3 will define the common procedures.
+At each stage, the existing architecture is benchmarked before changes are evaluated. Workload and dataset size are varied independently where necessary; measured limitations guide architectural changes. Short benchmarks support incremental investigation, with extended validation at major milestones and stage completion. Failure injection begins at the large stage and is repeated at the multinational stage, separately from normal reliability testing. Section~\ref{sec:testing} defines the common procedures.
+
+\clearpage
+\subsection{Common testing methodology}\label{sec:testing}
+The same test principles are applied throughout the three business scenarios, with workload rates and dataset sizes appropriate to each stage (Table~\ref{tab:scenarios}). Two complementary test families are used. Short-duration validation isolates bottlenecks quickly and measures response to sustained, peak and burst demand. Long-duration validation uses longer runs to assess drift, reliability and full-state correctness under the selected workloads. Deliberate failure injection is a separate suite for the large and multinational scenarios.
+
+\subsubsection{General testing principles}\label{sec:test-principles}
+\begin{itemize}
+\item \textbf{Controlled comparisons.} Baseline and modified configurations are compared at the same offered demand, dataset, workload composition and test conditions. Configuration, hardware, software versions, seeds, initial state and deviations are recorded. Traffic and retained-data volumes may also be varied independently to isolate limitations. Individual operation tests complement mixed-workload tests; the latter expose competition between operations for shared resources.
+\item \textbf{Open-loop demand.} Requests are submitted independently of previous response times. For a stream with target rate $\lambda$ requests/s, successive submission intervals are jittered uniformly over $[0.5/\lambda,1.5/\lambda]$ seconds. The expected interval is therefore $1/\lambda$. Actual offered rate, completed throughput and outstanding requests are reported separately. A generator unable to sustain the offered load is an experimental limitation, not evidence of backend capacity. Individual request categories are exercised at their own stage-specific rates from Table~\ref{tab:scenarios}, even when those rates are low. This avoids inventing unrealistic traffic---for example, forcing an operation that is expected to occur only once every few minutes to arrive every second merely to simplify percentile measurement.
+\item \textbf{Reproducible payloads.} Attachment sizes follow the seeded distribution in Figure~\ref{fig:attachment-pdf}. For attachment tests, submission times depend on the generated sizes so that the long-run payload traffic matches the target MB/s for the corresponding business stage and load profile. Mixed tests retain the specified request proportions; exact endpoint selection, payloads and data verification are defined in Section~2.4.
+\item \textbf{Measurement boundaries.} Warm-up, sustained measurement, elevated demand, recovery and final draining are distinguished. A request is assigned to the phase in which it was submitted, even if it completes later. Recovery means the return of latency and outstanding work toward their normal sustained levels while normal submissions continue. Final draining is a post-measurement waiting period used only to let accepted work settle before integrity reconciliation. End-to-end latency is recorded by operation category; AI acceptance and completion are separate measurements. Pending or failed operations are reported rather than silently removed from the results.
+\item \textbf{Performance and correctness.} Each category is assessed against its own targets in Tables~\ref{tab:latency}--\ref{tab:recovery}. Sample counts, observed errors and actual workload rates accompany latency percentiles. Low sample counts may make a percentile or reliability conclusion inconclusive. In those cases the result is reported as inconclusive rather than forced into a pass/fail conclusion. An apparent performance improvement does not compensate for loss of data integrity, unauthorized access or incorrect results.
+\item \textbf{AI provider simulation.} The bulk of AI traffic uses a controlled simulated provider; provider latency, failure and rate-limit assumptions are recorded separately from measured behaviour. Limited real-provider tests verify integration and inform the model where feasible. Simulated tests do not establish paid-provider capacity or real end-to-end reliability. The simulation parameters and paid-test budget remain to be specified.
+\item \textbf{Resource monitoring.} Memory, CPU, queues and outstanding work, connection pools, storage and network activity are observed as applicable to the architecture. Generator consumption and backend consumption are distinguished where possible. Experimental dataset size and available storage headroom remain subject to Section~1's limits.
+\end{itemize}
+
+\clearpage
+\subsubsection{Short-duration validation}\label{sec:short-tests}
+Short-duration validation is intended to identify bottlenecks quickly, compare baseline and modified designs under controlled conditions, and measure behaviour during peak and burst demand. Each stage is tested under the sustained, extended-peak and short-burst profiles. Seven individual category workloads (at their respective shares of the stage's offered rate) and one combined workload produce 24 principal configurations per stage, or 72 across all three stages. The combined workload applies all seven request categories at the proportions defined for that stage. Individual workloads isolate likely bottlenecks; the combined workload is reserved for the end of each stage so that cross-category interference is evaluated on the stage's resulting architecture. The peak and burst tests begin at sustained demand and include recovery under continued sustained demand.
+
+\begin{minipage}{\linewidth}
+\captionof{table}{Short-duration workload phases and measurement windows.}\label{tab:short-phases}
+\small
+\begin{tabularx}{\linewidth}{Y r Y}
+\toprule
+\textbf{Profile} & \textbf{Offered rate} & \textbf{Measurement after stabilization}\\
+\midrule
+Sustained & $\lambda$ & 5 min (standard operations); 10 min (AI completion)\\
+Extended peak & $2\lambda$ & 10 min at peak, then sustained recovery\\
+Short burst & $5\lambda$ & 60 s at burst, then sustained recovery\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+The stabilization window is 5 min for standard operations and AI acceptance and 10 min for AI completion. The sustained measurement begins after the relevant stabilization criteria are met. Mixed tests containing AI traffic retain the longer measurement window for AI completion. If stabilization is not achieved within twice the applicable window (10 or 20 min), the corresponding test fails the stabilization requirement. Warm-up and recovery are additional to the phase durations in Table~\ref{tab:short-phases}.
+
+\textbf{Stabilization criteria.} For each applicable service and request category, the following limits are evaluated after warm-up:
+\begin{itemize}
+\item \textbf{Latency:} p50 and p95 are calculated over a rolling 5 s window and sampled every 3 s. For each percentile, the relative fluctuation over the applicable stabilization window must satisfy
+\[
+ \frac{\max L-\min L}{\operatorname{mean} L}\leq 0.05.
+\]
+The criterion applies only where observations suffice to estimate the percentiles. Sparse categories are assessed using available resource and backlog evidence; their latency stabilization is reported as inconclusive rather than assumed. The minimum usable sample count remains to be specified.
+\item \textbf{Memory:} Persistent growth per service must not exceed 1 MB per 5 min, estimated from the slope of a linear regression over 21 samples taken every 15 s (a rolling 5 min interval).
+\item \textbf{Queue growth:} Over the final minute of the stabilization window, the increase in queue length must satisfy $Q_{\mathrm{end}}-Q_{\mathrm{start}}\leq 0.1\max(Q_{\mathrm{end}},30)$.
+\item \textbf{Connection pools:} Over the same final minute, the increase in pool size must satisfy $P_{\mathrm{end}}-P_{\mathrm{start}}\leq 0.1P_{\max}$, where $P_{\max}$ is the configured maximum capacity.
+\end{itemize}
+A stable but saturated resource is not evidence that capacity is adequate. Queue and pool limits are applied where those resources exist; saturation, wait times and sustained throughput are considered alongside these limits.
+
+\clearpage
+\textbf{Short-test evaluation and recovery.} The measurement phase uses percentiles computed from all applicable request latencies recorded in that phase, not averages of the rolling stabilization percentiles. For example, p50 is the median observed latency within the phase: half of the requests are faster and half are slower. Averaging previously calculated rolling p50 values would answer a different question and would give disproportionate weight to sparse windows. Sustained and extended-peak tests use the steady-load latency objectives; burst requests use the burst objectives (Table~\ref{tab:latency}). Up to two unexpected failures per short test are permitted as a preliminary screening rule across all short-test categories. This is a quick instability screen, not a substitute for the longer reliability evidence collected in long-duration validation. Every failure is investigated and the observed error rate reported. Correct rejections of deliberately invalid requests are tested separately. Any integrity or authorization violation fails the test regardless of the error count.
+
+The end of the elevated-demand phase starts the recovery clock. Demand returns to the original sustained rate; new submissions continue during recovery. The pre-event sustained measurement establishes the reference for each applicable latency percentile and outstanding-work level.
+\begin{itemize}
+\item \textbf{Responsiveness:} Both p50 and p95 must return to within $\pm5\%$ of their sustained reference values and satisfy the normal latency requirements. Recovery is confirmed by ten consecutive qualifying percentile observations using the rolling 5 s calculation and 3 s sampling interval. This is a sequence of percentile observations, not ten individual requests.
+\item \textbf{Service deadline:} Normal API and AI acceptance responsiveness, and non-AI outstanding work, must recover within 60 s of the end of a burst (Table~\ref{tab:recovery}). The observation period may continue for up to 5 min to confirm standard-operation recovery. This longer observation period does not extend the 60 s service target.
+\item \textbf{AI backlog:} AI completion latency is observed separately using the same percentile recovery criterion, with a 20 min observation limit. The processing backlog must return to its normal pre-burst level within 20 min. Ongoing normal AI work is not required to drain to zero.
+\item \textbf{Evidence:} The time at which the latency first re-enters the acceptable band and the later time at which recovery is confirmed are recorded separately. Sparse requests may prevent confirmation of the percentile criterion within the observation period even if the underlying service is already behaving normally; this is reported explicitly rather than treated as hidden failure.
+\end{itemize}
+
+\begin{minipage}{\linewidth}
+\centering
+\begin{tikzpicture}[x=0.13cm,y=0.18cm, every node/.style={font=\small}]
+\draw[->,thick,muted] (0,0) -- (54,0) node[right]{Time after burst end (s)};
+\draw[->,thick,muted] (0,0) -- (0,18) node[above]{Latency};
+\foreach \x in {0,12,24,36,48}{\draw[muted] (\x,0.08) -- (\x,-0.08) node[below=3pt]{\scriptsize \x};}
+\draw[dashed,teal!80!black] (0,6) -- (52,6) node[right,muted]{upper normal band};
+\draw[thick,navy] plot[smooth] coordinates {(0,15.5) (3,14.2) (6,12.7) (9,11.1) (12,9.4) (15,7.7) (18,6.6) (21,5.9) (24,5.6) (27,5.4) (30,5.35) (33,5.3) (36,5.25) (39,5.2) (42,5.15) (45,5.1) (48,5.05)};
+\foreach \x in {21,24,27,30,33,36,39,42,45,48}{\draw[fill=teal!30,draw=teal] (\x,5.7) circle (0.12);}
+\draw[dashed,muted] (21,0) -- (21,5.9);
+\node[below,align=center] at (21,0) {21 s\\first qualifying\\observation};
+\draw[dashed,muted] (48,0) -- (48,5.7);
+\node[below,align=center] at (48,0) {48 s\\ten qualifying\\observations};
+\node[align=left,muted] at (36,12.5) {Sampling interval: 3 s\\Rolling percentile window: 5 s};
+\end{tikzpicture}
+\captionof{figure}{Illustrative recovery confirmation. In this example the latency first re-enters the acceptable band at 21 s, but confirmation requires ten consecutive qualifying observations at 3 s intervals, so recovery is confirmed at 48 s.}\label{fig:recovery-confirmation}
+\end{minipage}\par
+
+For peak tests the same recovery observations are collected after returning to sustained demand. The explicit recovery deadlines in Section~1 are burst requirements; peak recovery measurements are reported separately. Rolling percentile samples overlap in time, so they help monitor stabilization and recovery but do not constitute independent reliability trials. At very low request rates---for example medium-stage authentication, which averages one request roughly every 178 s---a 5 s rolling window will often contain no requests at all. Such sparse categories are still tested at their realistic rates because artificially forcing higher request rates would distort the workload. They are unlikely to be system-wide bottlenecks by themselves, but if they cause broader contention or resource leaks, the combined workload and the larger business stages should expose that behaviour.
+
+\clearpage
+\subsubsection{Long-duration validation}\label{sec:extended-tests}
+Long-duration validation complements the short tests. It is used less often, at major milestones and at the end of each stage, to check longer-run drift, reliability and full-state correctness under representative demand. Five workload types are selected: the full combined workload, AI analysis, complex queries, attachment uploads and record updates. For the individual update test, the full write-category rate is allocated to updates. Each type is evaluated under sustained demand and under sustained demand with repeated short bursts. The sustained-only mode isolates long-run drift without repeated disturbances; the repeated-burst mode checks whether the system can absorb recurrent shocks while continuing normal work.
+
+For non-AI tests, the planned measurement duration $T$ at sustained rate $\lambda_i$ is based on a target of 30,000 submitted requests, bounded between 1 h and 8 h:
+\[
+ T=\min\!\left(8\ \mathrm{h},\ \max\!\left(1\ \mathrm{h},\frac{30{,}000}{\lambda_i}\right)\right).
+\]
+Here $\lambda_i$ is expressed in requests per unit time consistent with $T$. The 30,000-request target comes from the reliability objective: under an independent Bernoulli approximation, zero failures in about 29,956 observations are needed to support a one-sided 95\% confidence lower bound of 99.99\% success. AI-only tests use a 1 h measurement duration; no formal real-provider reliability sample target is imposed on simulated AI traffic. Stabilization is additional to the measurement duration.
+
+\begin{minipage}{\linewidth}
+\captionof{table}{Planned extended measurement durations per workload at sustained rates (rounded to the nearest minute).}\label{tab:long-duration}
+\small
+\begin{tabularx}{\linewidth}{Y r r r}
+\toprule
+\textbf{Workload} & \textbf{Medium} & \textbf{Large} & \textbf{Multinational}\\
+\midrule
+Combined & 8 h & 1 h 7 min & 1 h\\
+AI analysis & 1 h & 1 h & 1 h\\
+Complex queries & 8 h & 7 h 56 min & 1 h\\
+Attachment uploads & 8 h & 8 h & 1 h 7 min\\
+Record updates & 8 h & 8 h & 1 h\\
+\midrule
+Total per mode & 33 h & 26 h 3 min & 5 h 7 min\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+\textbf{Repeated bursts.} A mandatory burst starts 10 min after stabilization. Thereafter, each eligible steady-load minute has probability $1/240$ of initiating a burst, using a fixed random seed. The value $1/240$ corresponds to an average of one random burst every four eligible hours, so that an 8 h test would on average contain about two additional bursts beyond the initial mandatory one. Each burst raises demand to five times the sustained rate for 60 s. A new burst may begin while recovery from an earlier burst is still being observed, but two burst phases may not overlap. Actual arrival counts, burst times and recovery durations are reported. The planned duration is based on sustained demand; additional burst traffic changes the observed request count.
+
+\textbf{Reliability acceptance.} Non-AI errors are assessed separately for each category, including categories within the mixed workload. For fewer than 30,000 observations, at most two unexpected failures are permitted as a preliminary acceptance rule. At or above 30,000 observations, the observed error rate must be at most 0.01\% (equivalently, at most $\lfloor0.0001n\rfloor$ failures for $n$ observations). AI outcomes and internal failures are recorded, but simulated AI results are not used to establish real-provider reliability. Integrity and authorization violations remain unacceptable at any sample size.
+
+The measured error rate and a one-sided 95\% confidence bound are reported with the sample count. Under an independent Bernoulli model, zero failures in at least $\lceil\log(0.05)/\log(0.9999)\rceil=29{,}956$ trials support a 99.99\% success lower bound at 95\% confidence. Passing the observed error-rate criterion is not equivalent to meeting that confidence bound. Correlated errors and limited sample sizes constrain the inference; low-volume categories may remain inconclusive even after 8 h.
+
+\clearpage
+\textbf{Sustained behaviour.} Extended tests apply the same initial stabilization and operation-specific absolute latency objectives as the short tests, but assess changes over a longer interval:
+\begin{itemize}
+\item \textbf{Latency drift:} Compare p50 and p95 in the first and final 10 min of steady measurement, excluding burst and recovery periods. Neither percentile may increase by more than 5\%; absolute latency requirements still apply to the corresponding phases. Insufficient eligible observations are reported as inconclusive.
+\item \textbf{Memory:} Persistent growth must not exceed 1 MB/h per service. The slope is estimated by linear regression over 21 samples at 30 s intervals in the final 10 min of steady measurement. A 10 min slope can be sensitive to measurement noise; the full post-stabilization memory series is retained for interpretation.
+\item \textbf{Queues and connection pools:} Apply the short-test growth limits over the final 10 min of steady measurement instead of the final minute. Burst and recovery intervals are excluded. Saturation and unresolved outstanding work are assessed separately.
+\item \textbf{Burst recovery:} The same burst latency and recovery criteria apply to every generated burst. Normal latency drift and resource-growth criteria are assessed outside burst and recovery intervals. Error-rate requirements apply throughout, including bursts and recovery; failed requests are not omitted from reliability counts.
+\end{itemize}
+
+\textbf{Functional and data-integrity validation.} Both short and extended experiments include correctness checks appropriate to the workload. Extended validation additionally reconciles the complete affected state after outstanding operations have settled. The verification is independent of the application's own success responses:
+\begin{itemize}
+\item \textbf{Before testing:} Record the initial state, identifiers, relevant fields, entity counts, relationships and expected attachment hashes. The generator maintains an independent ledger of submitted operations, intended changes and observed outcomes.
+\item \textbf{During testing:} Verify returned records and site-history relationships against expected data; check creation and update results; validate upload metadata and downloaded content (SHA-256); verify that accepted AI analyses retain the correct request and inspection association. Authorization checks must reject unauthorized access.
+\item \textbf{After testing:} Reconcile the ledger against the persisted state. Check entity counts, uniqueness, referential integrity, intended updates, unchanged records, and absence of unintended duplicates or partial changes. Reconcile timed-out operations against actual committed outcomes rather than assuming a timeout implies rollback. Concurrent updates are evaluated against the intended operation semantics, not an assumed submission order.
+\item \textbf{Storage consistency:} Verify the expected relationship between database metadata and stored files in both directions, including file sizes and hashes. Detect unexpected missing files, orphaned files or inconsistent metadata, allowing only explicitly permitted states. An accepted but unscanned file remains quarantined and unavailable for download.
+\end{itemize}
+
+Expensive reconciliation checks are performed outside the timed measurement interval; they do not alter reported throughput or latency. Failed operations must leave no unintended state changes. The concrete workload-specific verification rules and record selection are specified in Section~2.4. The combination of response validation, state reconciliation and monitoring provides evidence for the tested configuration, not a proof of correctness under every possible concurrency or failure sequence.
+
+\clearpage
+\subsubsection{Failure injection testing}\label{sec:failure-tests}
+The seven isolated fault scenarios in Section~\ref{sec:resilience} are tested at the large and multinational stages, using the full combined workload at the corresponding sustained request rate. Each scenario is evaluated separately. The medium stage retains the normal correctness and safe-error-handling requirements without a dedicated failure-injection suite. No specific recovery architecture is assumed.
+
+\textbf{Procedure.}
+\begin{enumerate}[leftmargin=*,nosep,topsep=3pt]
+\item Establish the initial state and start the combined sustained workload. Apply the common stabilization criteria and measure pre-failure latency, error rates, resource consumption and outstanding work.
+\item Introduce one fault and record its actual onset. Maintain the fault for the duration in Table~\ref{tab:failure-large} or Table~\ref{tab:failure-multi}, while continuing to submit normal workload requests. Use an isolated experimental environment; storage-exhaustion tests must not fill the physical host's working disk or compromise unrelated data.
+\item Observe affected and unaffected categories throughout the fault. Record controlled errors, service interruption, resumption, degraded-operation latency, resource behaviour and accumulated work. For a high-availability requirement, verify that service resumes within the allowed interruption while the original failed component is still unavailable.
+\item Restore the failed component after the prescribed duration. Continue the workload while measuring application recovery and backlog clearance, using the applicable deadlines in Section~\ref{sec:resilience}. Record any manual application recovery action separately from the action that removes the injected fault.
+\item Reconcile the resulting application and storage state using the extended integrity checks. Record any lost or duplicated accepted work, unintended partial changes, corrupted files or authorization violations. Restore the test environment to its defined starting state before the next fault scenario.
+\end{enumerate}
+
+\textbf{Acceptance criteria.} The failure-specific tables in Section~\ref{sec:resilience} define what is allowed during each injected fault. In other words, a deliberate outage is judged against its own interruption, recovery and degradation limits rather than against the normal-operation stabilization rules.
+\begin{itemize}
+\item \textbf{Interruption and performance:} Compare the measured user-visible interruption and recovery times with the scenario limits. Assess unaffected operations against normal targets, subject to the worker-failure allowance. Where permitted, the 10\% latency increase is relative to the measured pre-failure p50 and p95. Apply the applicable normal latency targets again after recovery.
+\item \textbf{Errors:} Count all failures and report permitted-interruption failures separately. Exclude only the permitted interruption for affected operations from the scenario's normal error-rate denominator and numerator. Fault-induced failed requests must return controlled errors within 1 s. Failure-injection results are not pooled with normal-operation reliability results.
+\item \textbf{Deferred work:} Verify normal AI request acceptance and normal upload acceptance outside permitted interruptions, with unscanned files inaccessible. Compare accumulated AI and scanning work against their measured normal levels and the respective clearance deadlines after provider or scanner restoration. External completion remains provider-dependent.
+\item \textbf{Resources and integrity:} Observe resource consumption and fault isolation throughout the fault. The normal quantitative growth limits are not used as pass/fail thresholds during the injected outage because some temporary backlog or resource growth is expected under fault conditions. Instead, these measurements are recorded to show whether the fault remains isolated or cascades into broader resource exhaustion. Enforce data integrity and authorization throughout, and the scenario's manual-intervention policy. Record resource exhaustion, backlog trends and any continuing abnormal behaviour after restoration.
+\end{itemize}
 
 % Subsequent methodology subsections will be added after the experimental design is agreed.
 
