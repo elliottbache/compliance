@@ -70,7 +70,7 @@ An independent scalability extension of the original professional Compliance app
 
 The first phase targets self-managed infrastructure, followed by a planned AWS deployment and scaling study.
 
-**Current status:** Workload modelling, scalability, resilience and high-availability requirements, baseline architecture, incremental scaling approach and common testing methodology defined. Detailed workload specifications, synthetic dataset design, observability setup, baseline benchmarking and architectural improvements are pending. The figures below are design targets, not measured production traffic or achieved performance results.
+**Current status:** Workload modelling, scalability, resilience and high-availability requirements, baseline architecture, incremental scaling approach and common testing methodology and detailed workload specifications defined. Synthetic dataset design, observability setup, baseline benchmarking and architectural improvements are pending. The figures below are design targets, not measured production traffic or achieved performance results.
 
 ### Workload and Data Volume
 
@@ -98,7 +98,7 @@ The synthetic workload uses the publicly reported workforce of [SGS](https://www
 | Extended peak payload bandwidth | 3.6 Mbps | 48 Mbps | 800 Mbps |
 | Burst payload bandwidth | 9 Mbps | 120 Mbps | 2 Gbps |
 
-Request mix: 68% simple reads, 14% complex queries, 7% writes, 6% attachment uploads, 2% attachment downloads, 2% AI analyses and 1% authentication.
+Request mix: 41% list browsing, 41% related-data retrieval, 7% writes, 6% attachment uploads, 2% attachment downloads, 2% AI analyses and 1% authentication.
 
 Retained-data volumes scale proportionally with workforce, assuming seven years of retention. Request rates also reflect one active time region at a time, retaining the conservative rounding in the multinational reference model. The synthetic attachment distribution has a 5 MB mean and 100 MB maximum. Storage estimates exclude redundancy and overhead; bandwidth combines upload and download payloads. Modelled entity counts are not physical database row counts.
 
@@ -106,8 +106,9 @@ Retained-data volumes scale proportionally with workforce, assuming seven years 
 
 | Operation | Steady p50 | Steady p95 | Burst p50 | Burst p95 |
 | --- | ---: | ---: | ---: | ---: |
-| Simple reads and writes | 100 ms | 300 ms | 300 ms | 900 ms |
-| Complex queries and authentication | 300 ms | 1 s | 1 s | 3.33 s |
+| List browsing | 150 ms | 450 ms | 450 ms | 1.35 s |
+| Record creation and updates | 100 ms | 300 ms | 300 ms | 900 ms |
+| Related-data retrieval and authentication | 300 ms | 1 s | 1 s | 3.33 s |
 | Attachment upload/download (5 MB) | 2 s | 5 s | 5 s | 12.5 s |
 | Attachment upload/download (100 MB) | 8 s | 16 s | 16 s | 32 s |
 | AI request acceptance | 100 ms | 300 ms | 300 ms | 900 ms |
@@ -180,7 +181,7 @@ Seven individual request categories plus the mixed workload, each under three de
 
 **Long-duration tests**
 
-Five workloads are evaluated: mixed workload, AI analysis, complex queries, attachment uploads and record updates. Each uses sustained demand with repeated 60-second bursts at 5× the sustained rate. A separate sustained-only suite is not planned; such tests can be used for diagnostics if needed.
+Five workloads are evaluated: mixed workload, AI analysis, related-data retrieval, attachment uploads and record updates. Each uses sustained demand with repeated 60-second bursts at 5× the sustained rate. A separate sustained-only suite is not planned; such tests can be used for diagnostics if needed.
 
 - **Duration:** 1–8 h of measurement per workload, excluding initial stabilization. Non-AI tests target 30,000 submitted requests at the sustained rate; AI-only tests run for 1 h. Under an independent-outcomes model, 29,956 evaluated requests with zero failures are required to support 99.99% reliability at one-sided 95% confidence; rounding gives the 30,000-request planning target.
 - **Burst scheduling:** A mandatory burst starts 10 min after stabilization. Additional bursts are initiated with probability 1/240 per eligible minute, based on an assumed average of two extra bursts per eight eligible hours. Bursts may interrupt recovery, but may not overlap another burst. Interrupted recoveries and any already-observed failures are recorded separately.
@@ -192,11 +193,35 @@ Five workloads are evaluated: mixed workload, AI analysis, complex queries, atta
 
 At the large and multinational stages, introduce each of the seven faults separately under the sustained mixed workload. Measure pre-failure behaviour, service interruption, degraded performance, fault isolation and recovery after component restoration. Evaluate against the scenario-specific limits above, record any manual application recovery separately from fault removal, and reconcile accepted work and persisted data. Deliberate failure results are kept separate from normal-operation reliability measurements.
 
+### Workload Specifications
+
+All categories use seeded selection where randomness is required and the same open-loop timing rules. Payload values, exact filter combinations, selection pools and correctness checks will be defined with the synthetic dataset.
+
+| Category | Workload design |
+| --- | --- |
+| List browsing (41%) | Cycle through GET collections for attachments, clients, certifications, certifiers, findings, rules, regulations and sites. Retrieve the last five available pages (100 records/page) where supported, without optional filters; use default archive behaviour. |
+| Related-data retrieval (41%) | 80% filtered collection requests cycling through eligible endpoints, 20% site histories. Randomly select compatible predefined filter pairs and consistent IDs from preselected data-rich sites; exclude archived records and return all matches without pagination. |
+| Record creation and updates (7%) | 80% inserts, 20% updates; cycle through supported non-attachment operations weighted by corresponding entity counts, normalized separately. Select valid initial parent records and update IDs randomly. |
+| Attachment uploads (6%) | Pregenerated valid representative files at logarithmically spaced sizes; choose the nearest size for the sampled format and target size. Random valid record associations, typical metadata and ClamAV scanning for all uploads. |
+| Attachment downloads (2%) | Randomly select initial attachments using the upload format and size distributions; allow repeated downloads and transfer complete files. |
+| AI analysis (2%) | Select sites with substantial inspection history; repeated analyses permitted. Fixed configuration, site ID input and RAG enabled. |
+| Authentication (1%) | Random users with replacement: 80% inspectors, 15% editors, 5% viewers; 95% valid and 5% invalid credentials. Expected rejections are not unexpected failures. |
+
+**Attachment payloads:** PDF 20%, JPEG 30%, PNG 30%, TXT 10%, DOCX 10% for both transfer directions. Check the realized size distribution against the 5 MB mean and 100 MB maximum. File reuse must not artificially improve measured performance through caching or deduplication.
+
+**AI provider model**
+
+- Calibrate a preset simulated provider with small, medium and large analysis inputs (inspection and regulatory context size). Real-provider calibration is limited to 100 requests and USD 10, whichever is reached first; response contents, latency distributions and token consumption remain to be established.
+- Assume Scale-tier quotas of 10,000 requests/min, 10 million input tokens/min and 2 million output tokens/min, and a USD 200,000 monthly spend cap. Multinational demand is 150/300/750 analyses/min at sustained/peak/burst rates, respectively. Request-rate headroom is substantial; token throughput and expenditure remain to be validated. Quotas are modelling assumptions, not verified account entitlements.
+- Assume a 10-minute per-call timeout and 99.3% provider success per call (0.7% simulated HTTP 500, 504 and 529 failures; relative frequencies pending). Do not routinely inject HTTP 429 errors, but handle unexpected rate limits. Queueing and retries count toward completion latency. The end-to-end AI success target remains 99.9%; simulation cannot establish actual provider reliability.
+
+**Mixed workload:** Select each request category randomly according to the agreed proportions, without batches or dependencies on previous responses. All operations share the dataset. Explicit target and parent IDs come from the initial dataset, although new records can naturally appear in query results. Protected requests use independently pregenerated valid JWTs with the minimum authorized role and appropriate assignment permissions. Concurrent modifications to the same record are permitted. Evaluate each category separately.
+
 ### Experimental Scope
 
 Initial experiments target a single Intel Core i5-1235U laptop (10 cores, 12 logical processors, 16 GiB RAM, 512 GB NVMe SSD) using Docker and WSL2 (8 GiB configured memory, 4 GiB swap), with a co-located load generator and a maximum 150 GB synthetic dataset.
 
-Performance, correctness and recovery will be evaluated experimentally at feasible physical scales. Full production capacity will be assessed through architectural analysis and infrastructure estimates. AI load testing is planned using a simulated provider, complemented by limited real-API integration tests; simulated results do not establish real-provider reliability. Minimum rolling-percentile sample counts, normal-backlog tolerances, provider simulation parameters and the paid-test budget remain to be defined.
+Performance, correctness and recovery will be evaluated experimentally at feasible physical scales. Full production capacity will be assessed through architectural analysis and infrastructure estimates. AI load testing is planned using a simulated provider, complemented by limited real-API integration tests; simulated results do not establish real-provider reliability. Minimum rolling-percentile sample counts, normal-backlog tolerances, provider calibration parameters and detailed dataset and verification rules remain to be defined.
 
 
 ### Case Study
