@@ -37,7 +37,7 @@
 {\Large\color{muted} A FastAPI and PostgreSQL case study}\par
 \vspace{2pt}
 {\normalsize Elliott Bache \enspace | \enspace \href{https://github.com/elliottbache/compliance}{github.com/elliottbache/compliance}}\par
-{\small\color{muted} 6 December 2026 \enspace | \enspace Requirements and testing methodology, v0.9.1}\par
+{\small\color{muted} 6 December 2026 \enspace | \enspace Requirements and testing methodology, v0.9.2}\par
 \vspace{4pt}
 \section{Workload modelling and system requirements}
 \subsection{Context and scope}
@@ -308,26 +308,7 @@ The proposed validation approach uses a controlled simulated provider to exercis
 The three business scenarios defined in Section~\ref{sec:incremental} progressively extend the scope of the study. The medium business must satisfy the scalability, normal-operation reliability, correctness and security requirements, including safe error handling, but has no dedicated failure-injection acceptance targets. The large business adds resilience under component failures, including controlled degradation, preservation of data and recovery. The multinational adds high availability: for internal failures, the affected service must resume within a specified interruption limit even if the original component remains unavailable. External AI completion remains dependent on the external provider. This progression is a study design choice rather than a universal requirement for organizations of these sizes.
 
 
-\begin{minipage}{\linewidth}
-\centering
-\begin{tikzpicture}[x=0.51cm,y=0.48cm,every node/.style={font=\scriptsize}, good/.style={fill=teal!25,draw=teal}, bad/.style={fill=red!18,draw=red!60!black}, warn/.style={fill=orange!25,draw=orange!70!black}]
-\node[anchor=west,font=\small\bfseries] at (-5,5.8) {Large business};
-\node[anchor=east] at (-.2,4.8) {Database};
-\node[anchor=east] at (-.2,3.8) {Affected service};
-\draw[bad] (0,4.45) rectangle (10,5.15); \draw[good] (10,4.45) rectangle (22,5.15);
-\draw[bad] (0,3.45) rectangle (11,4.15); \draw[good] (11,3.45) rectangle (22,4.15);
-\node at (5,4.8) {Fault (10 min)}; \node at (16,4.8) {Restored};
-\node at (5.5,3.8) {Interruption (11 min)}; \node at (16.5,3.8) {Normal};
-\node[anchor=west,font=\small\bfseries] at (-5,2.7) {Multinational};
-\node[anchor=east] at (-.2,1.8) {Database}; \node[anchor=east] at (-.2,.8) {Affected service};
-\draw[bad] (0,1.45) rectangle (20,2.15); \draw[good] (20,1.45) rectangle (22,2.15);
-\draw[bad] (0,.45) rectangle (2,1.15); \draw[warn] (2,.45) rectangle (7,1.15); \draw[good] (7,.45) rectangle (22,1.15);
-\node at (10,1.8) {Fault (20 min)}; \node at (4.5,.8) {Recovery}; \node at (14.5,.8) {Normal};
-\draw[->,muted] (0,0)--(22.5,0) node[right]{min};
-\foreach \x in {0,2,7,10,11,20}{\draw[muted] (\x,.1)--(\x,-.1) node[below]{\x};}
-\end{tikzpicture}
-\captionof{figure}{Illustrative database failure at the allowed interruption and recovery limits. The multinational service resumes at 2 min and returns to normal performance at 7 min, before restoration of the failed component. These are requirements, not measured results.}\label{fig:resilience-vs-ha}
-\end{minipage}\par
+Figure~\ref{fig:resilience-vs-ha} illustrates the distinction between component failure, service interruption and performance recovery using the database failure scenario.
 
 \textbf{Common failure requirements.} Seven scenarios are defined in Tables~\ref{tab:failure-large}--\ref{tab:failure-multi-behaviour}. They specify the required behaviour under sustained traffic at the corresponding business scale, without prescribing the recovery architecture.
 \begin{itemize}
@@ -589,6 +570,49 @@ Short burst & $5\lambda$ & 60 s at burst, then sustained recovery\\
 
 The stabilization window is 5 min for standard operations and AI acceptance and 10 min for AI completion. The sustained measurement begins after the relevant stabilization criteria are met. Mixed tests containing AI traffic retain the longer measurement window for AI completion. If stabilization is not achieved within twice the applicable window (10 or 20 min), the corresponding test fails the stabilization requirement. Warm-up and recovery are additional to the phase durations in Table~\ref{tab:short-phases}.
 
+
+Figure~\ref{fig:short-profiles} shows the sequence of test phases. The pre-event sustained measurement provides the recovery reference for the peak and burst tests. Final draining starts only after new submissions stop.
+
+\begin{minipage}{\linewidth}
+\centering
+\begin{tikzpicture}[x=0.98cm,y=0.70cm,every node/.style={font=\scriptsize}, rate/.style={draw=teal,very thick}, boundary/.style={draw=muted!55,densely dashed}]
+\foreach \name/\y/\level/\duration in {Sustained/9.0/1/{},Extended peak/4.5/2/{10 min},Short burst/0/5/{60 s}}{
+  \begin{scope}[shift={(0,\y)}]
+  \node[anchor=west,font=\small\bfseries,text=navy] at (0,3.0) {\name};
+  \fill[muted!8] (0,0) rectangle (2.1,2.55);
+  \fill[muted!17] (2.1,0) rectangle (4.4,2.55);
+  \fill[teal!10] (4.4,0) rectangle (7.2,2.55);
+  \ifnum\level=1
+    \fill[muted!8] (7.2,0) rectangle (14.2,2.55);
+    \draw[rate] (0,.5)--(7.2,.5)--(7.2,0)--(14.2,0);
+    \node at (10.7,-.36) {Final draining};
+    \draw[boundary] (7.2,0)--(7.2,2.55);
+  \else
+    \fill[orange!15] (7.2,0) rectangle (9.5,2.55);
+    \fill[teal!16] (9.5,0) rectangle (12.2,2.55);
+    \fill[muted!8] (12.2,0) rectangle (14.2,2.55);
+    \draw[rate] (0,.5)--(7.2,.5)--(7.2,{.5*\level})--(9.5,{.5*\level})--(9.5,.5)--(12.2,.5)--(12.2,0)--(14.2,0);
+    \node[align=center] at (8.35,-.36) {\duration};
+    \node at (10.85,-.36) {Recovery};
+    \node[align=center] at (13.2,-.36) {Final draining};
+    \foreach \x in {7.2,9.5,12.2}{\draw[boundary] (\x,0)--(\x,2.55);}
+    \node[anchor=east,text=muted] at (-.12,{.5*\level}) {$\level\lambda$};
+  \fi
+  \draw[->,muted] (0,0)--(14.5,0);
+  \draw[muted] (0,0)--(0,2.55);
+  \node[anchor=east,text=muted] at (-.12,.5) {$\lambda$};
+  \foreach \x in {2.1,4.4}{\draw[boundary] (\x,0)--(\x,2.55);}
+  \node at (1.05,-.36) {Warm-up};
+  \node at (3.25,-.36) {Stabilization};
+  \node[align=center] at (5.8,-.36) {Sustained measurement};
+  \end{scope}
+}
+\node[anchor=east,text=muted] at (14.5,-.88) {Time (schematic)};
+\end{tikzpicture}
+\captionof{figure}{Offered demand during the three short-duration test profiles. Each begins at the sustained rate $\lambda$. The sustained measurement lasts 5 min for standard operations or 10 min for AI completion. The peak and burst recovery clocks start when demand returns to $\lambda$; final draining has zero offered demand. Phase widths are illustrative, not time-scaled.}\label{fig:short-profiles}
+\end{minipage}\par
+
+\clearpage
 \textbf{Stabilization criteria.} For each applicable service and request category, the following limits are evaluated after warm-up:
 \begin{itemize}
 \item \textbf{Latency:} p50 and p95 are calculated over a rolling 5 s window and sampled every 3 s. For each percentile, the relative fluctuation over the applicable stabilization window must satisfy
@@ -600,7 +624,38 @@ The criterion applies only where observations suffice to estimate the percentile
 \item \textbf{Queue growth:} Over the final minute of the stabilization window, the increase in queue length must satisfy $Q_{\mathrm{end}}-Q_{\mathrm{start}}\leq 0.1\max(Q_{\mathrm{end}},30)$.
 \item \textbf{Connection pools:} Over the same final minute, the increase in pool size must satisfy $P_{\mathrm{end}}-P_{\mathrm{start}}\leq 0.1P_{\max}$, where $P_{\max}$ is the configured maximum capacity.
 \end{itemize}
-A stable but saturated resource is not evidence that capacity is adequate. Queue and pool limits are applied where those resources exist; saturation, wait times and sustained throughput are considered alongside these limits.
+A stable but saturated resource is not evidence that capacity is adequate. Queue and pool limits are applied where those resources exist; saturation, wait times and sustained throughput are considered alongside these limits. Figures~\ref{fig:rolling-windows} and~\ref{fig:memory-regression} illustrate the rolling-window and memory-regression methods.
+
+\begin{minipage}{\linewidth}
+\centering
+\begin{tikzpicture}[x=0.96cm,y=0.60cm,every node/.style={font=\small}]
+\foreach \x in {0,...,11}{\draw[muted!20] (\x,0)--(\x,3.45);\node[below,font=\scriptsize] at (\x,0) {\x};}
+\draw[->,muted] (0,0)--(11.6,0) node[right,font=\scriptsize]{Time (s)};
+\foreach \i/\x/\y in {1/0/2.9,2/3/1.9,3/6/.9}{
+ \fill[teal!22,rounded corners=2pt] (\x,\y-.32) rectangle ({\x+5},\y+.32);
+ \draw[teal,rounded corners=2pt] (\x,\y-.32) rectangle ({\x+5},\y+.32);
+ \node at ({\x+2.5},\y) {Window \i};
+}
+\draw[orange!85!black,densely dashed] (3,1.52) rectangle (5,3.28);
+\draw[orange!85!black,densely dashed] (6,.52) rectangle (8,2.28);
+\node[anchor=west,font=\scriptsize,text=muted] at (8.2,3.0) {2 s overlap};
+\draw[->,muted] (8.15,2.9)--(5.1,2.6);
+\end{tikzpicture}
+\captionof{figure}{Rolling latency percentile windows. Each covers 5 s; a new observation is calculated every 3 s. Consecutive windows overlap by 2 s and may include the same request outcomes. These observations monitor trends, not independent statistical trials.}\label{fig:rolling-windows}
+\end{minipage}\par
+
+\begin{minipage}{\linewidth}
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.85\linewidth,height=5.1cm,xmin=0,xmax=5,ymin=500,ymax=504.15,xtick={0,1,2,3,4,5},ytick={500,501,502,503,504},scaled y ticks=false,yticklabel style={/pgf/number format/fixed,/pgf/number format/1000 sep={}},xlabel={Time (min)},ylabel={Memory (MB)},grid=major,grid style={muted!16},tick label style={font=\scriptsize},label style={font=\small},legend style={font=\scriptsize,draw=none,at={(.02,.98)},anchor=north west},legend cell align=left]
+\addplot[only marks,mark=*,mark size=1.6pt,teal] coordinates {(0.00,500.80) (0.25,501.30) (0.50,500.65) (0.75,501.25) (1.00,501.10) (1.25,501.70) (1.50,501.35) (1.75,501.90) (2.00,501.80) (2.25,502.40) (2.50,501.65) (2.75,502.25) (3.00,502.65) (3.25,502.40) (3.50,503.05) (3.75,502.60) (4.00,503.00) (4.25,503.50) (4.50,502.95) (4.75,503.35) (5.00,503.80)};\addlegendentry{Samples (15 s intervals)}
+\addplot[navy,thick] coordinates {(0,500.7571) (5,503.5714)};\addlegendentry{Fitted slope (2.81 MB / 5 min)}
+\addplot[orange!85!black,dashed,thick] coordinates {(0,500.7571) (5,501.7571)};\addlegendentry{Allowed slope (1 MB / 5 min)}
+\end{axis}
+\end{tikzpicture}
+\captionof{figure}{Illustrative memory-growth regression using 21 samples over 5 min. The fitted slope estimates persistent growth despite ordinary fluctuations; its equivalent increase of 2.81 MB over 5 min exceeds the 1 MB limit. The dashed comparison line starts at the same fitted intercept. These are synthetic illustration values, not benchmark results.}\label{fig:memory-regression}
+\end{minipage}\par
+
 
 \clearpage
 \textbf{Short-test evaluation and recovery.} The measurement phase uses percentiles computed from all applicable request latencies recorded in that phase, not averages of the rolling stabilization percentiles. For example, p50 is the median, not the arithmetic mean. Windows containing latencies of 100, 100, 100 ms and 900 ms have medians of 100 and 900 ms. Their average is 500 ms, whereas the median of all four requests is 100 ms. Averaging window percentiles can therefore misrepresent the overall distribution. Sustained and extended-peak tests use the steady-load latency objectives; burst requests use the burst objectives (Table~\ref{tab:latency}). For non-AI categories the sample-dependent acceptance rule in Section~\ref{sec:extended-tests} applies: at most two unexpected failures below 30,000 observations, and at most 0.01\% observed errors at or above 30,000. This is a preliminary screen, not proof of long-term reliability. AI retains its separate end-to-end reliability target. Every failure is investigated and the observed error rate reported. Expected rejections of invalid authentication credentials are included in latency measurements but not counted as unexpected errors. Any integrity or authorization violation fails the test regardless of the error count.
@@ -619,7 +674,7 @@ The end of the elevated-demand phase starts the recovery clock. Demand returns t
 \draw[->,thick,muted] (0,0) -- (54,0) node[right]{Time after burst end (s)};
 \draw[->,thick,muted] (0,0) -- (0,18) node[above]{Latency};
 \foreach \x in {0,12,36}{\draw[muted] (\x,0.08) -- (\x,-0.08) node[below=3pt]{\scriptsize \x};}
-\fill[teal!12] (0,5) rectangle (52,6);\draw[dashed,teal] (0,6) -- (52,6) node[right,muted]{upper normal band};\draw[dashed,teal] (0,5)--(52,5);
+\fill[teal!12] (0,5) rectangle (52,6);\draw[dashed,teal] (0,6) -- (52,6) node[right,muted]{normal band ($\pm5\%$)};\draw[dashed,teal] (0,5)--(52,5);
 \draw[thick,navy] plot[smooth] coordinates {(0,15.5) (3,14.2) (6,12.7) (9,11.1) (12,9.4) (15,7.7) (18,6.6) (21,5.9) (24,5.6) (27,5.4) (30,5.35) (33,5.3) (36,5.25) (39,5.2) (42,5.15) (45,5.1) (48,5.05)};
 \foreach \x/\y in {21/5.9,24/5.6,27/5.4,30/5.35,33/5.3,36/5.25,39/5.2,42/5.15,45/5.1,48/5.05}{\fill[teal] (\x,\y) circle[radius=1.5pt];}
 \draw[dashed,muted] (21,0) -- (21,5.9);
@@ -628,10 +683,10 @@ The end of the elevated-demand phase starts the recovery clock. Demand returns t
 \node[below,align=center] at (48,0) {48 s\\ten qualifying\\observations};
 \node[align=left,muted] at (36,12.5) {Sampling interval: 3 s\\Rolling percentile window: 5 s};
 \end{tikzpicture}
-\captionof{figure}{Illustrative recovery confirmation. In this example the latency first re-enters the acceptable band at 21 s, but confirmation requires ten consecutive qualifying observations at 3 s intervals, so recovery is confirmed at 48 s.}\label{fig:recovery-confirmation}
+\captionof{figure}{Illustrative recovery confirmation. In this example the latency first re-enters the acceptable band at 21 s, but confirmation requires ten consecutive qualifying observations at 3 s intervals, so recovery is confirmed at 48 s. One percentile is shown; both p50 and p95 must qualify.}\label{fig:recovery-confirmation}
 \end{minipage}\par
 
-For peak tests the same recovery observations are collected after returning to sustained demand. The explicit recovery deadlines in Section~1 are burst requirements; peak recovery measurements are reported separately. Rolling percentile samples overlap in time, so they help monitor stabilization and recovery but do not constitute independent reliability trials. At very low request rates---for example medium-stage authentication, which averages one request roughly every 178 s---a 5 s rolling window will often contain no requests at all. Such sparse categories are still tested at their realistic rates because artificially forcing higher request rates would distort the workload. They are unlikely to be system-wide bottlenecks by themselves, but if they cause broader contention or resource leaks, the mixed workload and the larger business stages should expose that behaviour.
+For peak tests the same recovery observations are collected after returning to sustained demand. The explicit recovery deadlines in Section~1 are burst requirements; peak recovery measurements are reported separately. Rolling percentile samples overlap in time (Figure~\ref{fig:rolling-windows}), so they help monitor stabilization and recovery but do not constitute independent reliability trials. At very low request rates---for example medium-stage authentication, which averages one request roughly every 178 s---a 5 s rolling window will often contain no requests at all. Such sparse categories are still tested at their realistic rates because artificially forcing higher request rates would distort the workload. They are unlikely to be system-wide bottlenecks by themselves, but if they cause broader contention or resource leaks, the mixed workload and the larger business stages should expose that behaviour.
 
 \subsubsection{Long-duration tests}\label{sec:extended-tests}
 Long-duration tests complement the short tests. They are used less often, at major milestones and at the end of each stage, to check longer-run drift, reliability and full-state correctness under representative demand. Five workload types are selected: the mixed workload, AI analysis, related-data retrieval, attachment uploads and record updates. For the individual update test, the full write-category rate is allocated to updates. Each type is evaluated under sustained demand with repeated short bursts. Separate sustained-only long tests are not part of the standard suite; they may be used for diagnostics if needed. Mixed workload testing is reserved for stage completion.
@@ -666,7 +721,47 @@ Total & 33 h & 20 h 50 min & 5 h 7 min\\
 \end{tabularx}
 \end{minipage}\par
 
-\textbf{Repeated bursts.} A mandatory burst starts 10 min after stabilization. Thereafter, each eligible steady-load minute has probability $1/240$ of initiating a burst, using a fixed random seed. The synthetic assumption of two additional bursts per eight eligible hours gives $p=2/(8\times60)=1/240$ per eligible minute. This corresponds to one additional burst per four eligible hours on average; the mandatory initial burst guarantees at least one disturbance. Each burst raises demand to five times the sustained rate for 60 s. A new burst may begin while recovery from an earlier burst is still being observed, but two burst phases may not overlap. Interrupted recoveries are reported separately; any deadline already missed before the next burst remains a failure. Recovery after the final burst is assessed normally. Actual arrival counts, burst times and recovery durations are reported. The planned duration is based on sustained demand; additional burst traffic changes the observed request count.
+\textbf{Repeated bursts.} A mandatory burst starts 10 min after stabilization. Thereafter, each eligible steady-load minute has probability $1/240$ of initiating a burst, using a fixed random seed. The synthetic assumption of two additional bursts per eight eligible hours gives $p=2/(8\times60)=1/240$ per eligible minute. This corresponds to one additional burst per four eligible hours on average; the mandatory initial burst guarantees at least one disturbance. Each burst raises demand to five times the sustained rate for 60 s. A new burst may begin while recovery from an earlier burst is still being observed, but two burst phases may not overlap. Interrupted recoveries are reported separately; any deadline already missed before the next burst remains a failure. Recovery after the final burst is assessed normally. Actual arrival counts, burst times and recovery durations are reported. The planned duration is based on sustained demand; additional burst traffic changes the observed request count. Figure~\ref{fig:long-profile} illustrates the schedule and a recovery interrupted by a subsequent burst.
+
+\begin{minipage}{\linewidth}
+\centering
+\begin{tikzpicture}[x=0.97cm,y=0.64cm,every node/.style={font=\scriptsize}]
+\fill[muted!8] (0,0) rectangle (1.4,6.6);
+\fill[muted!17] (1.4,0) rectangle (3.3,6.6);
+\foreach \a/\b in {5.4/6.25,8.0/8.85,10.3/11.15}{\fill[orange!17] (\a,0) rectangle (\b,6.6);}
+\fill[teal!11] (6.25,0) rectangle (8.0,6.6);
+\fill[teal!11] (8.85,0) rectangle (9.85,6.6);
+\fill[teal!11] (11.15,0) rectangle (12.45,6.6);
+\fill[muted!8] (13.3,0) rectangle (14.6,6.6);
+\draw[->,muted] (0,3.6)--(14.8,3.6);
+\draw[muted] (0,3.6)--(0,6.6);
+\node[anchor=west,font=\small\bfseries,text=navy] at (0,7.05) {Offered demand};
+\node[anchor=east,text=muted] at (-.12,4.1) {$\lambda$};
+\node[anchor=east,text=muted] at (-.12,6.1) {$5\lambda$};
+\draw[teal,very thick] (0,4.1)--(5.4,4.1)--(5.4,6.1)--(6.25,6.1)--(6.25,4.1)--(8,4.1)--(8,6.1)--(8.85,6.1)--(8.85,4.1)--(10.3,4.1)--(10.3,6.1)--(11.15,6.1)--(11.15,4.1)--(13.3,4.1)--(13.3,3.6)--(14.6,3.6);
+\node[align=center,text=navy] at (5.825,6.85) {Mandatory};
+\node[align=center,text=navy] at (8.425,6.85) {Random};
+\node[align=center,text=navy] at (10.725,6.85) {Random};
+\draw[<->,muted] (3.3,4.85)--(5.4,4.85) node[midway,above]{10 min};
+\node[align=center] at (.7,3.16) {Warm-up};
+\node[align=center] at (2.35,3.16) {Stabilize};
+\node[align=center] at (4.35,3.16) {Sustained};
+\node[align=center] at (7.125,3.16) {Recovery};
+\node[align=center] at (9.35,3.16) {Recovery};
+\node[align=center] at (11.8,3.16) {Recovery};
+\node[align=center] at (13.95,3.16) {Drain};
+\node[anchor=west,font=\small\bfseries,text=navy] at (0,2.55) {Outstanding work};
+\draw[->,muted] (0,0)--(14.8,0) node[right]{Time};
+\draw[muted] (0,0)--(0,2.35);
+\draw[dashed,muted] (0,.38)--(13.3,.38);
+\draw[navy,thick] (0,.38)--(5.4,.38) .. controls (5.7,1.05) and (6,1.55) .. (6.25,1.6) .. controls (6.9,1.2) and (7.5,.95) .. (8,.85) .. controls (8.3,1.65) and (8.6,2.25) .. (8.85,2.3) .. controls (9.2,1.6) and (9.6,.38) .. (9.85,.38)--(10.3,.38) .. controls (10.6,.95) and (10.9,1.5) .. (11.15,1.6) .. controls (11.6,.9) and (12,.38) .. (12.45,.38)--(13.3,.38)--(14,0)--(14.6,0);
+\node[font=\scriptsize,anchor=south] at (7.15,1.65) {Not yet cleared};
+\draw[->,muted] (7.55,1.62)--(7.98,.91);
+\draw[<->,muted] (3.3,-.48)--(13.3,-.48) node[midway,below]{1--8 h measurement (schematic)};
+\end{tikzpicture}
+\captionof{figure}{Illustrative long-duration test with repeated 60 s bursts. The first burst is mandatory; subsequent bursts occur randomly and may interrupt recovery, but cannot overlap another active burst. Here the second burst begins before the first backlog has returned to normal. The final drain follows the measurement interval. Phase widths and backlog values are schematic.}\label{fig:long-profile}
+\end{minipage}\par
+
 
 \textbf{Reliability acceptance.} Non-AI errors are assessed separately for each category, including categories within the mixed workload. For fewer than 30,000 observations, at most two unexpected failures are permitted as a preliminary acceptance rule. At or above 30,000 observations, the observed error rate must be at most 0.01\% (equivalently, at most $\lfloor0.0001n\rfloor$ failures for $n$ observations). AI outcomes and internal failures are recorded, but simulated AI results are not used to establish real-provider reliability. Integrity and authorization violations remain unacceptable at any sample size.
 
@@ -701,6 +796,29 @@ The seven isolated fault scenarios in Section~\ref{sec:resilience} are tested at
 \item Restore the failed component after the prescribed duration. Continue the workload while measuring application recovery and backlog clearance, using the applicable deadlines in Section~\ref{sec:resilience}. Record any manual application recovery action separately from the action that removes the injected fault.
 \item Reconcile the resulting application and storage state using the extended integrity checks. Record any lost or duplicated accepted work, unintended partial changes, corrupted files or authorization violations. Restore the test environment to its defined starting state before the next fault scenario.
 \end{enumerate}
+
+Figure~\ref{fig:resilience-vs-ha} shows how service interruption and recovery are measured relative to the injected database fault.
+
+\begin{minipage}{\linewidth}
+\centering
+\begin{tikzpicture}[x=0.51cm,y=0.48cm,every node/.style={font=\scriptsize}, good/.style={fill=teal!25,draw=teal}, bad/.style={fill=red!18,draw=red!60!black}, warn/.style={fill=orange!25,draw=orange!70!black}]
+\node[anchor=west,font=\small\bfseries] at (-5,5.8) {Large business};
+\node[anchor=east] at (-.2,4.8) {Database};
+\node[anchor=east] at (-.2,3.8) {Affected service};
+\draw[bad] (0,4.45) rectangle (10,5.15); \draw[good] (10,4.45) rectangle (22,5.15);
+\draw[bad] (0,3.45) rectangle (11,4.15); \draw[good] (11,3.45) rectangle (22,4.15);
+\node at (5,4.8) {Fault (10 min)}; \node at (16,4.8) {Restored};
+\node at (5.5,3.8) {Interruption (11 min)}; \node at (16.5,3.8) {Normal};
+\node[anchor=west,font=\small\bfseries] at (-5,2.7) {Multinational};
+\node[anchor=east] at (-.2,1.8) {Database}; \node[anchor=east] at (-.2,.8) {Affected service};
+\draw[bad] (0,1.45) rectangle (20,2.15); \draw[good] (20,1.45) rectangle (22,2.15);
+\draw[bad] (0,.45) rectangle (2,1.15); \draw[warn] (2,.45) rectangle (7,1.15); \draw[good] (7,.45) rectangle (22,1.15);
+\node at (10,1.8) {Fault (20 min)}; \node[font=\tiny] at (1,.8) {Down}; \node at (4.5,.8) {Recovery}; \node at (14.5,.8) {Normal};
+\draw[->,muted] (0,0)--(22.5,0) node[right]{min};
+\foreach \x in {0,2,7,10,20}{\draw[muted] (\x,.1)--(\x,-.1) node[below]{\x};}\draw[muted] (11,.1)--(11,-.1) -- (11,-.55) node[below]{11};
+\end{tikzpicture}
+\captionof{figure}{Illustrative database failure at the allowed interruption and recovery limits. The multinational service resumes at 2 min and returns to normal performance at 7 min, before restoration of the failed component. These are requirements, not measured results.}\label{fig:resilience-vs-ha}
+\end{minipage}\par
 
 \textbf{Acceptance criteria.} The failure-specific tables in Section~\ref{sec:resilience} define what is allowed during each injected fault. In other words, a deliberate outage is judged against its own interruption, recovery and degradation limits rather than against the normal-operation stabilization rules.
 \begin{itemize}
@@ -750,6 +868,7 @@ Uploads represent 6\% and downloads 2\% of total traffic. Both use the attachmen
 
 \begin{minipage}{\linewidth}
 \captionof{table}{Synthetic attachment file-type distribution for uploads and downloads.}\label{tab:workload-filetypes}
+\centering
 \begin{tabularx}{0.48\linewidth}{Y r}
 \toprule
 \textbf{Format} & \textbf{Share of requests}\\
