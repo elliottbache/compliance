@@ -70,7 +70,7 @@ An independent scalability extension of the original professional Compliance app
 
 The first phase targets self-managed infrastructure, followed by a planned AWS deployment and scaling study.
 
-**Current status:** Workload modelling, scalability, resilience and high-availability requirements, baseline architecture, incremental scaling approach and common testing methodology and detailed workload specifications defined. Synthetic dataset design, observability setup, baseline benchmarking and architectural improvements are pending. The figures below are design targets, not measured production traffic or achieved performance results.
+**Current status:** Workload modelling, scalability, resilience and high-availability requirements, baseline architecture, incremental scaling methodology, workload specifications and synthetic dataset design (including independent correctness verification) defined. Benchmarking and observability tool design, generator implementation, baseline measurements and architectural improvements are pending. The figures below are design targets, not measured production traffic or achieved performance results.
 
 ### Workload and Data Volume
 
@@ -81,11 +81,12 @@ The synthetic workload uses the publicly reported workforce of [SGS](https://www
 | Employees | 150 | 4,000 | 100,000 |
 | Time regions | 1 | 2 | 3 |
 | Sustained requests/s (indefinite) | 0.5625 | 7.5 | 125 |
-| Extended peak requests/s (10–15 min) | 1.125 | 15 | 250 |
+| Extended peak requests/s (10–15 min target) | 1.125 | 15 | 250 |
 | Burst requests/s (60 s) | 2.8125 | 37.5 | 625 |
 | Clients | 2,250 | 60,000 | 1,500,000 |
 | Sites | 2,475 | 66,000 | 1,650,000 |
-| Inspectors | 75 | 2,000 | 50,000 |
+| Users | 128 | 3,400 | 85,000 |
+| Inspectors (subset of users) | 75 | 2,000 | 50,000 |
 | Regulations | 150 | 4,000 | 100,000 |
 | Rules | 4,500 | 120,000 | 3,000,000 |
 | Certifications | 34,650 | 924,000 | 23,100,000 |
@@ -100,7 +101,7 @@ The synthetic workload uses the publicly reported workforce of [SGS](https://www
 
 Request mix: 41% list browsing, 41% related-data retrieval, 7% writes, 6% attachment uploads, 2% attachment downloads, 2% AI analyses and 1% authentication.
 
-Retained-data volumes scale proportionally with workforce, assuming seven years of retention. Request rates also reflect one active time region at a time, retaining the conservative rounding in the multinational reference model. The synthetic attachment distribution has a 5 MB mean and 100 MB maximum. Storage estimates exclude redundancy and overhead; bandwidth combines upload and download payloads. Modelled entity counts are not physical database row counts.
+Retained-data volumes scale proportionally with workforce, assuming seven years of retention. Request rates also reflect one active time region at a time, retaining the conservative rounding in the multinational reference model. The synthetic attachment distribution has a 5 MB mean and 100 MB maximum. Storage estimates exclude redundancy and overhead; bandwidth combines upload and download payloads. The original modelled entity total counts inspectors rather than all users and excludes supporting tables; it is not a physical database row count.
 
 ### Performance and Reliability Targets
 
@@ -163,8 +164,8 @@ Short-duration tests support rapid engineering iterations. Long-duration tests a
 **General principles**
 
 - **Representative, reproducible demand:** Open-loop request submission is independent of response times. For a stream of rate `r` requests/s, intervals are uniformly jittered between `0.5/r` and `1.5/r` seconds. Individual categories use their business-stage target rates, even when sparse; artificially increasing rare-operation rates would distort resource demand. Seeded attachment sizes follow the full synthetic size distribution independently of arrival intervals. Separate fixed-size attachment tests are not part of the standard suite; size-specific latency evidence may be limited.
-- **Measurement:** Record actual offered rate, completed throughput, per-category p50/p95 latency, errors and outstanding work. AI acceptance and completion are measured separately. Requests belong to their submission phase, even when completed later. Final percentiles use all applicable observations, not averages of rolling percentiles.
-- **Reproducibility and correctness:** Record configurations, initial state, seeds, dataset sizes and experimental limitations. Integrity or authorization violations fail a test regardless of performance. Sparse observations may limit confidence, but significant cross-category interference should be visible in mixed tests and higher-rate stages.
+- **Measurement:** The benchmark records actual request submission rate, completed throughput, per-category p50/p95 latency, errors and outstanding work. AI acceptance and completion are measured separately. Requests belong to their submission phase, even when completed later. Final percentiles use all applicable observations, not averages of rolling percentiles.
+- **Reproducibility and correctness:** The study records configurations, initial state, seeds, dataset sizes and experimental limitations. Integrity or authorization violations fail a test regardless of performance. Sparse observations may limit confidence, but significant cross-category interference should be visible in mixed tests and higher-rate stages.
 
 **Short-duration tests**
 
@@ -176,8 +177,8 @@ Seven individual request categories plus the mixed workload, each under three de
 | Extended peak | 2× | Sustained reference, 10 min peak, then recovery |
 | Short burst | 5× | Sustained reference, 60 s burst, then recovery |
 
-- **Stabilization:** Assess p50/p95 fluctuation (maximum 5%), memory growth (maximum 1 MB per 5 min per service using linear regression), and queue and connection-pool growth. Rolling latency percentiles use 5-second windows sampled every 3 seconds, when enough observations are available. Stabilization windows are 5 min for standard operations and AI acceptance and 10 min for AI completion, with a timeout of twice the applicable window.
-- **Recovery:** Continue sustained demand after a peak or burst. Record when p50/p95 return within ±5% of the pre-event reference (and meet normal latency targets) and when ten consecutive qualifying observations confirm recovery. Burst deadlines remain those specified above; peak recovery is reported separately. Final draining stops new requests and lets outstanding work settle for reconciliation.
+- **Stabilization:** The benchmark assesses p50/p95 fluctuation (maximum 5%), memory growth (maximum 1 MB per 5 min per service using linear regression), and queue and connection-pool growth. Rolling latency percentiles use 5-second windows sampled every 3 seconds, when enough observations are available. Stabilization windows are 5 min for standard operations and AI acceptance and 10 min for AI completion, with a timeout of twice the applicable window.
+- **Recovery:** Sustained demand continues after a peak or burst. The benchmark records when p50/p95 return within ±5% of the pre-event reference (and meet normal latency targets) and when ten consecutive qualifying observations confirm recovery. Burst deadlines remain those specified above; peak recovery is reported separately. Final draining stops new requests and lets outstanding work settle for reconciliation.
 
 **Long-duration tests**
 
@@ -185,44 +186,95 @@ Five workloads are evaluated: mixed workload, AI analysis, related-data retrieva
 
 - **Duration:** 1–8 h of measurement per workload, excluding initial stabilization. Non-AI tests target 30,000 submitted requests at the sustained rate; AI-only tests run for 1 h. Under an independent-outcomes model, 29,956 evaluated requests with zero failures are required to support 99.99% reliability at one-sided 95% confidence; rounding gives the 30,000-request planning target.
 - **Burst scheduling:** A mandatory burst starts 10 min after stabilization. Additional bursts are initiated with probability 1/240 per eligible minute, based on an assumed average of two extra bursts per eight eligible hours. Bursts may interrupt recovery, but may not overlap another burst. Interrupted recoveries and any already-observed failures are recorded separately.
-- **Endurance:** Compare early and late steady-period latency (maximum 5% increase), monitor memory growth (maximum 1 MB/h per service using regression), queues, connection pools and burst recovery. Burst and recovery intervals are excluded from steady drift measurements but not reliability counts.
-- **Reliability:** For both short- and long-duration tests, evaluate non-AI categories separately. Fewer than 30,000 evaluated outcomes permit up to two unexpected failures as preliminary screening; at or above 30,000 outcomes the observed error rate must not exceed 0.01%. Investigate all failures and report sample counts, observed rates and statistical limitations. Observed acceptance does not itself demonstrate the reliability target at 95% confidence. Simulated AI outcomes cannot establish real-provider reliability.
-- **Data integrity:** Validate responses during testing, then compare the final persisted state with an independent ledger of intended changes and observed outcomes after draining. Verify record counts, uniqueness, relationships, intended updates, authorization, attachment metadata and SHA-256 hashes, including reconciliation of timed-out operations. Expensive post-test checks are outside the timed measurement interval.
+- **Endurance:** The benchmark compares early and late steady-period latency (maximum 5% increase), and monitors memory growth (maximum 1 MB/h per service using regression), queues, connection pools and burst recovery. Burst and recovery intervals are excluded from steady drift measurements but not reliability counts.
+- **Reliability:** Both short- and long-duration tests evaluate non-AI categories separately. Fewer than 30,000 evaluated outcomes permit up to two unexpected failures as preliminary screening; at or above 30,000 outcomes the observed error rate must not exceed 0.01%. All failures are investigated; sample counts, observed rates and statistical limitations are reported. Observed acceptance does not itself demonstrate the reliability target at 95% confidence. Simulated AI outcomes cannot establish real-provider reliability.
+- **Data integrity:** Response checks during testing are followed by comparison of the final persisted state with an independent ledger of intended changes and observed outcomes after draining. Verification covers record counts, uniqueness, relationships, intended updates, authorization, attachment metadata and SHA-256 hashes, including reconciliation of timed-out operations. Expensive post-test checks are outside the timed measurement interval.
 
 **Failure injection tests**
 
-At the large and multinational stages, introduce each of the seven faults separately under the sustained mixed workload. Measure pre-failure behaviour, service interruption, degraded performance, fault isolation and recovery after component restoration. Evaluate against the scenario-specific limits above, record any manual application recovery separately from fault removal, and reconcile accepted work and persisted data. Deliberate failure results are kept separate from normal-operation reliability measurements.
+At the large and multinational stages, each of the seven faults is introduced separately under the sustained mixed workload. Measurements cover pre-failure behaviour, service interruption, degraded performance, fault isolation and recovery after component restoration. Evaluation uses the scenario-specific limits above, records any manual application recovery separately from fault removal, and reconciles accepted work and persisted data. Deliberate failure results are kept separate from normal-operation reliability measurements.
 
 ### Workload Specifications
 
-All categories use seeded selection where randomness is required and the same open-loop timing rules. Payload values, exact filter combinations, selection pools and correctness checks will be defined with the synthetic dataset.
+All categories use seeded selection where randomness is required and the same open-loop timing rules. Payload values, filter combinations, selection rules and correctness checks are defined in the technical case study.
 
 | Category | Workload design |
 | --- | --- |
 | List browsing (41%) | Cycle through GET collections for attachments, clients, certifications, certifiers, findings, rules, regulations and sites. Retrieve the last five available pages (100 records/page) where supported, without optional filters; use default archive behaviour. |
-| Related-data retrieval (41%) | 80% filtered collection requests cycling through eligible endpoints, 20% site histories. Randomly select compatible predefined filter pairs and consistent IDs from preselected data-rich sites; exclude archived records and return all matches without pagination. |
+| Related-data retrieval (41%) | 80% filtered collection requests cycling through eligible endpoints, 20% site histories. Randomly select compatible predefined filter pairs and consistent IDs from preselected data-rich sites; exclude archived records; retrieve small collections and site histories without pagination, and paginate large collections where supported. Baseline API limitations are retained. |
 | Record creation and updates (7%) | 80% inserts, 20% updates; cycle through supported non-attachment operations weighted by corresponding entity counts, normalized separately. Select valid initial parent records and update IDs randomly. |
 | Attachment uploads (6%) | Pregenerated valid representative files at logarithmically spaced sizes; choose the nearest size for the sampled format and target size. Random valid record associations, typical metadata and ClamAV scanning for all uploads. |
 | Attachment downloads (2%) | Randomly select initial attachments using the upload format and size distributions; allow repeated downloads and transfer complete files. |
 | AI analysis (2%) | Select sites with substantial inspection history; repeated analyses permitted. Fixed configuration, site ID input and RAG enabled. |
-| Authentication (1%) | Random users with replacement: 80% inspectors, 15% editors, 5% viewers; 95% valid and 5% invalid credentials. Expected rejections are not unexpected failures. |
+| Authentication (1%) | Random users with replacement: 80% inspectors, 15% reviewers, 5% viewers; 95% valid and 5% invalid credentials. Expected rejections are not unexpected failures. |
 
-**Attachment payloads:** PDF 20%, JPEG 30%, PNG 30%, TXT 10%, DOCX 10% for both transfer directions. Check the realized size distribution against the 5 MB mean and 100 MB maximum. File reuse must not artificially improve measured performance through caching or deduplication.
+**Attachment payloads:** PDF 20%, JPEG 30%, PNG 30%, TXT 10%, DOCX 10% for both transfer directions. The realized size distribution is checked against the 5 MB mean and 100 MB maximum. Reused base content may influence caching, block-level deduplication and scanning costs; this is a methodological limitation.
 
 **AI provider model**
 
-- Calibrate a preset simulated provider with small, medium and large analysis inputs (inspection and regulatory context size). Real-provider calibration is limited to 100 requests and USD 10, whichever is reached first; response contents, latency distributions and token consumption remain to be established.
-- Assume Scale-tier quotas of 10,000 requests/min, 10 million input tokens/min and 2 million output tokens/min, and a USD 200,000 monthly spend cap. Multinational demand is 150/300/750 analyses/min at sustained/peak/burst rates, respectively. Request-rate headroom is substantial; token throughput and expenditure remain to be validated. Quotas are modelling assumptions, not verified account entitlements.
-- Assume a 10-minute per-call timeout and 99.3% provider success per call (0.7% simulated HTTP 500, 504 and 529 failures; relative frequencies pending). Do not routinely inject HTTP 429 errors, but handle unexpected rate limits. Queueing and retries count toward completion latency. The end-to-end AI success target remains 99.9%; simulation cannot establish actual provider reliability.
+- A preset simulated provider is calibrated with small, medium and large analysis inputs (inspection and regulatory context size). Real-provider calibration is limited to 100 requests and USD 10, whichever is reached first; response contents, latency distributions and token consumption remain to be established.
+- The model assumes Scale-tier quotas of 10,000 requests/min, 10 million input tokens/min and 2 million output tokens/min, and a USD 200,000 monthly spend cap. Multinational demand is 150/300/750 analyses/min at sustained/peak/burst rates, respectively. Request-rate headroom is substantial; token throughput and expenditure remain to be validated. Quotas are modelling assumptions, not verified account entitlements.
+- The model assumes a 10-minute per-call timeout and 99.3% provider success per call (0.7% simulated HTTP 500, 504 and 529 failures; relative frequencies pending). HTTP 429 errors are not routinely injected, but unexpected rate limits remain part of error handling. Queueing and retries count toward completion latency. The end-to-end AI success target remains 99.9%; simulation cannot establish actual provider reliability.
 
-**Mixed workload:** Select each request category randomly according to the agreed proportions, without batches or dependencies on previous responses. All operations share the dataset. Explicit target and parent IDs come from the initial dataset, although new records can naturally appear in query results. Protected requests use independently pregenerated valid JWTs with the minimum authorized role and appropriate assignment permissions. Concurrent modifications to the same record are permitted. Evaluate each category separately.
+**Mixed workload:** Each request category is selected randomly according to the agreed proportions, without batches or dependencies on previous responses. All operations share the dataset. Explicit target and parent IDs come from the initial dataset, although new records can naturally appear in query results. Protected requests use independently pregenerated valid JWTs with the minimum authorized role and appropriate assignment permissions; the administrator role is used only when required. Concurrent modifications to the same record are permitted. Each category is evaluated separately.
 
-### Experimental Scope
+### Synthetic Dataset Design
 
-Initial experiments target a single Intel Core i5-1235U laptop (10 cores, 12 logical processors, 16 GiB RAM, 512 GB NVMe SSD) using Docker and WSL2 (8 GiB configured memory, 4 GiB swap), with a co-located load generator and a maximum 150 GB synthetic dataset.
+The synthetic dataset represents seven years of retained inspection history. The user population is approximately 85% of employees, including inspectors, reviewers, viewers and one administrator. The authentication traffic mix is independent of the population mix. The physical database includes supporting tables beyond the original entity model.
 
-Performance, correctness and recovery will be evaluated experimentally at feasible physical scales. Full production capacity will be assessed through architectural analysis and infrastructure estimates. AI load testing is planned using a simulated provider, complemented by limited real-API integration tests; simulated results do not establish real-provider reliability. Minimum rolling-percentile sample counts, normal-backlog tolerances, provider calibration parameters and detailed dataset and verification rules remain to be defined.
+| Physical sizing target | Medium | Large | Multinational |
+| --- | ---: | ---: | ---: |
+| Certifiers | 10 | 50 | 200 |
+| Finding–attachment links | 1,039,500 | 27,720,000 | 693,000,000 |
+| Historical audit events | 1,181,250 | 31,500,000 | 787,500,000 |
+| RAG documents | 150 | 4,000 | 100,000 |
+| RAG clauses and embeddings (each) | 15,000 | 400,000 | 10,000,000 |
+| Estimated physical database | 0.679 GB | 18.099 GB | 452.479 GB |
+| Estimated database excluding historical audits | 0.452 GB | 12.051 GB | 301.279 GB |
 
+These preliminary estimates use measured mean row sizes from a small sample and a planning multiplier of two for physical overhead. They are not measured sizes of the target datasets. WAL, temporary data and maintenance space are separate.
+
+**Relationships and record contents.** Variable relationship counts follow bounded, shifted negative binomial distributions (shape 2), with calibrated means and aggregate counts. Sites per client use a predominantly single-site population with a multi-site tail. On average, each site has 14 certifications, each certification has 10 findings and 20 attachments, and each attachment links to 1.5 distinct findings within its certification (at most five, limited by available findings). Each regulation has 30 rules and one RAG document with 100 clauses on average; each clause has one embedding. Regulation–certifier relationships are realized through certifications. Data use representative constraint-valid filler, a fixed reference date, uniform certification dates across seven years and deterministic archive rules; they do not attempt to reproduce real inspection narratives.
+
+**Record selection.** Site-history and AI requests randomly select from the top 10% of active sites ranked by total certification, finding and attachment counts. Related reads use predefined compatible filter combinations; writes select valid initial non-archived records and respect business relationships and permissions. Updates change editable values without changing keys or parents. Unusually large unpaginated queries are candidates for optional diagnostic stress tests rather than a separate mandatory workload suite.
+
+**Attachment storage and AI simulation.** The generator creates 160 valid base files (five formats, 32 logarithmically spaced sizes per format, 0.1–100 MB), maps sampled sizes to available payloads and records actual sizes and SHA-256 hashes. In real-storage tests files persist. In simulated permanent storage, actual HTTP transfers, validation, authorization, associations, auditing and antivirus scanning remain active, but uploaded files do not accumulate permanently after processing; downloads serve expected generated payloads. Working space for temporary files and quarantine remains necessary. The AI workload uses synthetic stored vectors of the actual dimension and normalization, real local query embeddings, vector retrieval and prompt assembly. Only the external provider behaviour is simulated; a small realistic dataset supports its calibration.
+
+### Correctness and Reproducibility
+
+Every request undergoes lightweight response checks. Independent SQL and storage verification uses an initial-state snapshot or dataset manifest and a load-generator ledger, not the application service queries under test. Post-test checks run after outstanding work drains and before restoration.
+
+| Workload | Verification |
+| --- | --- |
+| List and related-data reads | Schema, uniqueness, filters, ordering, archive/authorization and relationship checks; exact expected responses in individual read-only tests. Mixed tests omit exact historical comparisons because concurrent writes change data and offsets. |
+| Writes | Committed records, values, counts, business relationships, applicable audit events and absence of partial or duplicate changes. Final field values account for overlapping updates and ambiguous timeouts; multi-field changes must be consistent with complete operations. |
+| Uploads and downloads | Metadata, associations, scan results, expected SHA-256 hashes of all downloads and cleanup. Real storage additionally verifies persisted bytes and absence of orphan files or metadata. |
+| AI and authentication | Accepted jobs and final outcomes, site associations, schemas, provider failure handling, expected login outcomes and independent JWT verification. |
+| Global integrity | Reconcile database and storage state, counts, relationships, audits and outstanding work. Confirmed security or integrity violations automatically fail the test. |
+
+Independent seeds control database and file generation, record and user selection, arrival jitter, mixed category selection, burst scheduling and provider simulation. The manifest identifies configuration, generator version, seeds, reference date, actual sizes, counts, distributions and payload hashes. Initial database and storage state are restored, residual work cleared and applicable caches reset before stabilization for each independent run. The generator is designed for bounded memory, batched inserts, modular generation, validation and progress reporting; it bypasses API and service layers using the application's SQLAlchemy models and operates only on a designated test database.
+
+### Experimental Scope and Methodological Limitations
+
+Initial experiments target a single Intel Core i5-1235U laptop (10 cores, 12 logical processors, 16 GiB RAM, 512 GB NVMe SSD) using Docker and WSL2 (8 GiB configured memory, 4 GiB swap), with a co-located load generator, a maximum 150 GB experimental dataset and approximately 50 GB initial disk headroom.
+
+- **Medium and large:** full modelled database counts, with physical attachment volume reduced to fit the budget.
+- **Multinational individual short tests:** relevant counts and dependencies maximized within available capacity, retaining full counts where feasible.
+- **Multinational integrated tests:** up to 100 GB database and 50 GB attachment data. Historical audit rows are omitted to preserve space for operational records (historical audit queries are outside the workload); new audit events are retained. The non-audit database estimate implies an upper fraction of approximately 33% before growth allowance. Additional smaller datasets help reveal nonlinear trends.
+
+| Limitation | Implication |
+| --- | --- |
+| Hypothetical workload and synthetic history | Demand, retention and data distributions are assumptions, not measurements of a TIC organization. |
+| Reduced physical database and omitted historical audit rows | Size trends do not prove full-scale performance or reproduce historical audit-table/index effects. |
+| Reduced attachment volume and simulated permanent storage | Cannot establish full storage I/O, durability or file-count scalability. Performance is not extrapolated to 2.31 PB. |
+| Reused payloads and synthetic embeddings | May affect caching, deduplication and scanning; do not establish semantic retrieval quality. |
+| Simulated provider | Cannot establish live-provider capacity, cost or reliability; calibration is limited. |
+| Shared host and local networking | Generator and services compete for resources; geographically distributed clients are not represented. |
+| Finite tests, sparse samples and isolated failures | Cannot prove indefinite capacity, rare-event reliability or resilience to all combinations of failures. |
+| Simplified mixed-read and final-state update verification | Transient inconsistencies or overwritten incorrect updates may escape detection. |
+| Seeded workloads | Intended submissions are reproducible, not exact concurrent execution or commit order. |
+
+Observability tooling, implementation, exact AI simulation parameters and empirical benchmark results remain pending. The full case study contains the detailed distributions, workload rules, verification coverage and limitations.
 
 ### Case Study
 

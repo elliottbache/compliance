@@ -28,14 +28,14 @@
 {\LARGE\bfseries\color{teal} Backend Scalability Engineering}\par
 {\large\color{muted} A FastAPI and PostgreSQL case study --- Executive summary}\par
 {\small Elliott Bache \enspace | \enspace \href{https://github.com/elliottbache/compliance}{github.com/elliottbache/compliance}}\par
-{\small\color{muted} Requirements and testing methodology \enspace | \enspace 6 December 2026}\par
+{\small\color{muted} Requirements and experimental design \enspace | \enspace 7 December 2026}\par
 \vspace{2pt}
 \section{Workload modelling and scalability requirements}
-Compliance is a Python/FastAPI and PostgreSQL application for managing inspections, findings, regulatory requirements and attachments. This independent scalability extension of the original professional application investigates scalability, resilience and high availability for a backend that could serve a hypothetical multinational Testing, Inspection and Certification (TIC) organization. The first release targets self-managed infrastructure; a subsequent release will investigate AWS. The figures below are \textbf{design targets, not achieved benchmark results or measured production traffic.}
+Compliance is a Python/FastAPI and PostgreSQL application for managing inspections, findings, regulatory requirements and attachments. This independent scalability extension of the original professional application investigates scalability, resilience and high availability for a backend that could serve a hypothetical multinational Testing, Inspection and Certification (TIC) organization. The first release targets self-managed infrastructure; a subsequent release investigates AWS. The figures below are \textbf{design targets, not achieved benchmark results or measured production traffic.}
 
-\textbf{Demand model.} The publicly reported workforce of \href{https://www.sgs.com/en/our-company/about-sgs}{SGS} provides a reference, not actual traffic data. The model assumes 85\% application access, 25\% active participation, one request/min per active user and one active time region at a time, retaining conservative rounding at multinational scale. Traffic comprises 41\% list browsing, 41\% related-data retrieval, 7\% writes, 6\% uploads, 2\% downloads, 2\% AI and 1\% authentication.
+\textbf{Demand model.} The workforce of \href{https://www.sgs.com/en/our-company/about-sgs}{SGS} provides a scale reference, not actual traffic data. Assumptions: 85\% application access, 25\% active participation, one request/min per active user and one active time region (conservative rounding). Traffic comprises 41\% list browsing, 41\% related-data retrieval, 7\% writes, 6\% uploads, 2\% downloads, 2\% AI and 1\% authentication.
 
-\textbf{Three business scenarios.} Retained-data volumes scale with workforce; traffic also reflects the number of time regions. The seven-year retention horizon and the service-level objectives are common to all stages.
+\textbf{Three business scenarios.} Data volumes scale with workforce; traffic also reflects time regions. All stages share seven-year retention and service-level objectives.
 \par\noindent\begin{tabularx}{\linewidth}{Y r r r}
 \toprule
 \textbf{Target} & \textbf{Medium} & \textbf{Large} & \textbf{Multinational}\\
@@ -44,12 +44,14 @@ Employees / time regions & 150 / 1 & 4,000 / 2 & 100,000 / 3\\
 Sustained requests/s (indefinite) & 0.5625 & 7.5 & 125\\
 Extended peak (10--15 min) & 1.125 & 15 & 250\\
 Burst (60 s) & 2.8125 & 37.5 & 625\\
+Users / inspectors & 128 / 75 & 3,400 / 2,000 & 85,000 / 50,000\\
 Modelled entities & 1.084M & 28.896M & 722.4M\\
+Estimated physical database & 0.679 GB & 18.099 GB & 452.479 GB\\
 Logical attachment storage & 3.465 TB & 92.4 TB & 2.31 PB\\
 Peak burst payload bandwidth & 9 Mbps & 120 Mbps & 2 Gbps\\
 \bottomrule
 \end{tabularx}\par
-The multinational dataset includes 23.1M certifications, 231M findings and 462M attachments; the synthetic attachment distribution has a 5 MB mean and 100 MB maximum. Logical storage grows by 330 TB/year, excluding redundancy and overhead. Entity counts are not physical database row counts.
+Multinational data include 23.1M certifications, 231M findings and 462M attachments (mean 5 MB, maximum 100 MB). Logical storage grows by 330 TB/year, excluding overhead and redundancy. Entity counts refer to the original model, not physical row counts; database estimates include supporting tables and a provisional overhead factor of two.
 
 \textbf{End-to-end latency objectives.} Steady targets apply at sustained and extended peak load. Burst limits apply to requests submitted during the burst.\par
 \noindent\begin{tabularx}{\linewidth}{Y r r r r}
@@ -70,9 +72,9 @@ AI analysis completion & 60 s & 5 min & 5 min & 12 min\\
 {\small\color{muted}Each operation category is evaluated separately, even where targets coincide.}\par
 \textbf{Reliability and recovery.} Success targets are 99.99\% per non-AI category and 99.9\% for completed AI analyses, including bursts. Following a burst, normal API responsiveness and non-AI outstanding work must recover within 60 s; the AI backlog must return to pre-burst levels within 20 min. Authorization, correctness and data integrity remain essential.
 
-\textbf{Workload specifications.} List browsing uses the last five available pages (100 records/page) where supported; related-data retrieval uses compatible filters and site histories for data-rich sites. Writes comprise 80\% inserts and 20\% updates, weighted by entity counts. Transfers use representative files; uploads are scanned. Authentication includes 5\% invalid credentials. Mixed requests are randomly selected, share a dataset and use independent tokens and initial record identifiers; concurrent writes are allowed.
+\textbf{Workload specifications.} Browsing uses the last five pages (100 records/page); filtered reads use compatible IDs and pagination for large collections where supported. Site histories and AI select active sites from the top decile by related record counts. Writes comprise 80\% inserts and 20\% updates; concurrent writes are allowed. Authentication includes 5\% invalid credentials.
 
-\textbf{AI provider model.} Analyses include RAG and use a simulated provider (99.3\% assumed per-call success, 10 min timeout), calibrated within 100 paid calls and USD~10. Assumed Scale-tier quotas provide nominal request-rate headroom; token throughput and expenditure remain to be validated.
+\textbf{Synthetic dataset design.} A seeded generator uses application ORM models, bypassing the API. Heterogeneous relationships follow calibrated, bounded distributions; representative synthetic records span seven years. The full medium and large database populations fit the preliminary budget. Multinational integrated tests allocate up to 100 GB to the database (about one third of the estimated non-audit footprint) and 50 GB to attachments. Historical audit rows are omitted there to preserve operational data; new audit writes remain active. Smaller datasets help characterize nonlinear scaling trends.
 
 \newpage
 \section{Resilience and high-availability requirements}
@@ -95,9 +97,9 @@ ClamAV unavailable & 20 min & 20 min & 40 min & 10 min\\
 \bottomrule
 \end{tabularx}\par
 {\small\color{muted} AI and ClamAV interruption limits refer to request acceptance, not completion or file availability.}\par
-\textbf{Recovery and isolation.} Manual application recovery is permitted only at the large stage, excluding AI failures. Immediate recovery is assumed to finish in 60 s; multinational database performance must normalize within 5 min of service resumption. Worker and multinational storage failures permit a 10\% latency increase over pre-failure measurements. Only permitted interruptions of affected operations are excluded from normal error-rate calculations; fault-induced errors must return within 1 s. Integrity and authorization apply throughout.
+\textbf{Recovery and isolation.} Manual recovery is allowed only at the large stage, excluding AI failures. Immediate recovery: 60 s; multinational DB performance: 5 min after resumption. Worker and multinational storage failures permit 10\% higher latency. Normal error calculations exclude only permitted interruptions of affected operations; controlled errors return within 1 s. Integrity and authorization apply throughout.
 
-\textbf{Deferred operations.} AI and upload acceptance retain normal targets outside permitted interruptions; unscanned files remain quarantined. Backlogs must return to normal levels after restoration: AI within 30 min, scanning within 10 min (large) or 20 min (multinational). Quantitative resource-growth limits are suspended during faults, but resource consumption and outstanding work are monitored.
+\textbf{Deferred operations.} AI and upload acceptance retain normal targets outside permitted interruptions; unscanned files remain quarantined. Backlogs normalize after restoration: AI in 30 min, scanning in 10 min (large) or 20 min (multinational). Resources and outstanding work remain monitored.
 
 \section{Baseline architecture and benchmark methodology}
 \textbf{Baseline.} FastAPI, SQLAlchemy, PostgreSQL/pgvector, React/Vite, Caddy, host attachment storage, ClamAV and Anthropic/Ollama are documented in the existing deployment. The proposed pre-scaling baseline is release \texttt{v1.1.0} (publication pending).
@@ -110,9 +112,9 @@ ClamAV unavailable & 20 min & 20 min & 40 min & 10 min\\
 
 \textbf{Failure injection tests.} Each specified fault is introduced separately under sustained mixed demand at the large and multinational stages. Service interruption, fault isolation, recovery and integrity are assessed against the scenario-specific requirements, separately from normal-operation reliability.
 
-\textbf{Experimental scope.} Initial benchmarks use an Intel i5-1235U laptop (10 cores, 16 GiB RAM, 512 GB NVMe), Docker/WSL2 (8 GiB RAM, 4 GiB swap), a co-located generator and a 150 GB dataset cap. Full production capacity is assessed by architectural analysis. Simulated AI results do not establish real-provider reliability.
+\textbf{Correctness and reproducibility.} An independent request ledger and dataset manifest support post-test SQL and storage reconciliation. Individual reads are compared with exact expected results; mixed reads use response-level checks because concurrent writes change the data. Both verify final writes, relationships, audit events, download hashes, authorization and applicable storage integrity. Integrity or security violations fail the test. Independent seeds and restored initial state support repeatable comparisons.
 
-% Subsequent sections: add concise baseline, engineering decisions, measured
-% improvements, reliability results and production infrastructure estimates.
-% Rebalance Section 1 when the final 1--2 page executive summary is assembled.
+\textbf{Storage and AI simulation.} Mocked permanent storage retains actual HTTP payload transfers, validation and scanning. AI uses real query embeddings, vector retrieval and prompt assembly, with synthetic stored vectors and a simulated provider (99.3\% assumed per-call success, 10 min timeout; calibration capped at 100 paid calls and USD~10).
+
+\textbf{Experimental scope and limitations.} Initial tests use an i5-1235U laptop (10 cores, 16 GiB RAM, 512 GB NVMe), Docker/WSL2 (8 GiB RAM, 4 GiB swap), a co-located generator and a 150 GB dataset cap. Reduced data sizes, omitted historical audits, shared resources and finite samples limit inference. Simulations do not establish permanent storage durability or live AI capacity, cost, reliability or semantic quality. Storage performance is not extrapolated to 2.31 PB. Final-state checks do not prove every transient concurrent state. Tool selection, implementation and measurements remain pending.
 \end{document}

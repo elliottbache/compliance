@@ -32,12 +32,12 @@
 \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
 \newcommand{\source}[1]{\textsuperscript{\ref{#1}}}
 \begin{document}
-% Evolving case study. Requirements and common testing methodology through Section 2.4.
+% Evolving case study. Requirements and common testing methodology through Section 2.5.
 {\Huge\bfseries\color{teal} Backend Scalability Engineering}\par
 {\Large\color{muted} A FastAPI and PostgreSQL case study}\par
 \vspace{2pt}
 {\normalsize Elliott Bache \enspace | \enspace \href{https://github.com/elliottbache/compliance}{github.com/elliottbache/compliance}}\par
-{\small\color{muted} 6 December 2026 \enspace | \enspace Requirements and testing methodology, v0.9.2}\par
+{\small\color{muted} 7 December 2026 \enspace | \enspace Requirements and testing methodology, v0.10.1}\par
 \vspace{4pt}
 \section{Workload modelling and system requirements}
 \subsection{Context and scope}
@@ -541,8 +541,8 @@ The same test principles are applied throughout the three business scenarios, wi
 
 \subsubsection{General testing principles}\label{sec:test-principles}
 \begin{itemize}
-\item \textbf{Controlled comparisons.} Baseline and modified configurations are compared at the same offered demand, dataset, workload composition and test conditions. Configuration, hardware, software versions, seeds, initial state and deviations are recorded. Traffic and retained-data volumes may also be varied independently to isolate limitations. Individual operation tests complement mixed-workload tests; the latter expose competition between operations for shared resources.
-\item \textbf{Open-loop demand.} Requests are submitted independently of previous response times. For a stream with target rate $\lambda$ requests/s, successive submission intervals are jittered uniformly over $[0.5/\lambda,1.5/\lambda]$ seconds. The expected interval is therefore $1/\lambda$. Actual offered rate, completed throughput and outstanding requests are reported separately. A generator unable to sustain the offered load is an experimental limitation, not evidence of backend capacity. Individual categories use rates derived from Tables~\ref{tab:scenarios} and~\ref{tab:mix}. A minimum rate could increase the number of observations in a short test, but would distort demand: medium-stage authentication averages 0.005625 requests/s (one every 178 s). A floor of 1 request/s would impose about 178 times that demand and exceed the entire medium-stage sustained rate. Such a test could induce bottlenecks irrelevant to the intended workload and lead to premature optimization.
+\item \textbf{Controlled comparisons.} Baseline and modified configurations are compared at the same submitted demand, dataset, workload composition and test conditions. Configuration, hardware, software versions, seeds, initial state and deviations are recorded. Traffic and retained-data volumes may also be varied independently to isolate limitations. Individual operation tests complement mixed-workload tests; the latter expose competition between operations for shared resources.
+\item \textbf{Open-loop demand.} Requests are submitted independently of previous response times. For a stream with target rate $\lambda$ requests/s, successive submission intervals are jittered uniformly over $[0.5/\lambda,1.5/\lambda]$ seconds. The expected interval is therefore $1/\lambda$. Actual submission rate, completed throughput and outstanding requests are reported separately. A generator unable to sustain the submitted request rate is an experimental limitation, not evidence of backend capacity. Individual categories use rates derived from Tables~\ref{tab:scenarios} and~\ref{tab:mix}. A minimum rate could increase the number of observations in a short test, but would distort demand: medium-stage authentication averages 0.005625 requests/s (one every 178 s). A floor of 1 request/s would impose about 178 times that demand and exceed the entire medium-stage sustained rate. Such a test could induce bottlenecks irrelevant to the intended workload and lead to premature optimization.
 \item \textbf{Reproducible payloads.} Attachment sizes follow the seeded distribution in Figure~\ref{fig:attachment-pdf}. Attachment sizes and jittered arrival intervals are generated independently with reproducible seeds; the target payload bandwidth is an expected long-run average. Mixed tests retain the specified request proportions; exact endpoint selection, payloads and data verification are defined in Section~2.4.
 \item \textbf{Measurement boundaries.} Warm-up, sustained measurement, elevated demand, recovery and final draining are distinguished. A request is assigned to the phase in which it was submitted, even if it completes later. Recovery means the return of latency and outstanding work toward their normal sustained levels while normal submissions continue. Final draining stops new submissions and is a post-measurement waiting period used to let accepted work settle before integrity reconciliation. End-to-end latency is recorded by operation category; AI acceptance and completion are separate measurements. Pending or failed operations are reported rather than silently removed from the results.
 \item \textbf{Performance and correctness.} Each category is assessed against its own targets in Tables~\ref{tab:latency}--\ref{tab:recovery}. Sample counts, observed errors and actual workload rates accompany latency percentiles. Low sample counts may make a percentile or reliability conclusion inconclusive. In those cases the result is reported as inconclusive rather than forced into a pass/fail conclusion. An apparent performance improvement does not compensate for loss of data integrity, unauthorized access or incorrect results.
@@ -552,7 +552,7 @@ The same test principles are applied throughout the three business scenarios, wi
 
 \clearpage
 \subsubsection{Short-duration tests}\label{sec:short-tests}
-Short-duration tests are intended to identify bottlenecks quickly, compare baseline and modified designs under controlled conditions, and measure behaviour during peak and burst demand. Each stage is tested under the sustained, extended-peak and short-burst profiles. Seven individual category workloads (at their respective shares of the stage's offered rate) and one mixed workload produce 24 principal configurations per stage, or 72 across all three stages. The mixed workload applies all seven request categories at the proportions defined for that stage. Individual workloads isolate likely bottlenecks; the mixed workload is reserved for the end of each stage so that cross-category interference is evaluated on the stage's resulting architecture. The peak and burst tests begin at sustained demand and include recovery under continued sustained demand.
+Short-duration tests are intended to identify bottlenecks quickly, compare baseline and modified designs under controlled conditions, and measure behaviour during peak and burst demand. Each stage is tested under the sustained, extended-peak and short-burst profiles. Seven individual category workloads (at their respective shares of the stage's submission rate) and one mixed workload produce 24 principal configurations per stage, or 72 across all three stages. The mixed workload applies all seven request categories at the proportions defined for that stage. Individual workloads isolate likely bottlenecks; the mixed workload is reserved for the end of each stage so that cross-category interference is evaluated on the stage's resulting architecture. The peak and burst tests begin at sustained demand and include recovery under continued sustained demand.
 
 \begin{minipage}{\linewidth}
 \captionof{table}{Short-duration workload phases and measurement windows.}\label{tab:short-phases}
@@ -609,7 +609,7 @@ Figure~\ref{fig:short-profiles} shows the sequence of test phases. The pre-event
 }
 \node[anchor=east,text=muted] at (14.5,-.88) {Time (schematic)};
 \end{tikzpicture}
-\captionof{figure}{Offered demand during the three short-duration test profiles. Each begins at the sustained rate $\lambda$. The sustained measurement lasts 5 min for standard operations or 10 min for AI completion. The peak and burst recovery clocks start when demand returns to $\lambda$; final draining has zero offered demand. Phase widths are illustrative, not time-scaled.}\label{fig:short-profiles}
+\captionof{figure}{Offered demand during the three short-duration test profiles. Each begins at the sustained rate $\lambda$. The sustained measurement lasts 5 min for standard operations or 10 min for AI completion. The peak and burst recovery clocks start when demand returns to $\lambda$; final draining has zero submitted demand. Phase widths are illustrative, not time-scaled.}\label{fig:short-profiles}
 \end{minipage}\par
 
 \clearpage
@@ -769,18 +769,18 @@ The measured error rate and a one-sided 95\% confidence bound are reported with 
 
 \textbf{Sustained behaviour.} Long-duration tests apply the same initial stabilization and operation-specific absolute latency objectives as the short tests, but assess changes over a longer interval:
 \begin{itemize}
-\item \textbf{Latency drift:} Compare p50 and p95 in the first and final 10 min of steady measurement, excluding burst and recovery periods. Neither percentile may increase by more than 5\%; absolute latency requirements still apply to the corresponding phases. Insufficient eligible observations are reported as inconclusive.
+\item \textbf{Latency drift:} The comparison uses p50 and p95 in the first and final 10 min of steady measurement, excluding burst and recovery periods. Neither percentile may increase by more than 5\%; absolute latency requirements still apply to the corresponding phases. Insufficient eligible observations are reported as inconclusive.
 \item \textbf{Memory:} Persistent growth must not exceed 1 MB/h per service. The slope is estimated by linear regression over 21 samples at 30 s intervals in the final 10 min of steady measurement. A 10 min slope can be sensitive to measurement noise; the full post-stabilization memory series is retained for interpretation.
-\item \textbf{Queues and connection pools:} Apply the short-test growth limits over the final 10 min of steady measurement instead of the final minute. Burst and recovery intervals are excluded. Saturation and unresolved outstanding work are assessed separately.
+\item \textbf{Queues and connection pools:} The short-test growth limits apply over the final 10 min of steady measurement instead of the final minute. Burst and recovery intervals are excluded. Saturation and unresolved outstanding work are assessed separately.
 \item \textbf{Burst recovery:} The same burst latency and recovery criteria apply to every generated burst. Normal latency drift and resource-growth criteria are assessed outside burst and recovery intervals. Error-rate requirements apply throughout, including bursts and recovery; failed requests are not omitted from reliability counts.
 \end{itemize}
 
 \textbf{Functional and data-integrity validation.} Both short and long-duration experiments include correctness checks appropriate to the workload. Long-duration testing additionally reconciles the complete affected state after outstanding operations have settled. The verification is independent of the application's own success responses:
 \begin{itemize}
-\item \textbf{Before testing:} Record the initial state, identifiers, relevant fields, entity counts, relationships and expected attachment hashes. The generator maintains an independent ledger of submitted operations, intended changes and observed outcomes.
-\item \textbf{During testing:} Verify returned records and site-history relationships against expected data; check creation and update results; validate upload metadata and downloaded content (SHA-256); verify that accepted AI analyses retain the correct request and inspection association. Authorization checks must reject unauthorized access.
-\item \textbf{After testing:} Reconcile the ledger against the persisted state. Check entity counts, uniqueness, referential integrity, intended updates, unchanged records, and absence of unintended duplicates or partial changes. Reconcile timed-out operations against actual committed outcomes rather than assuming a timeout implies rollback. Concurrent updates are evaluated against the intended operation semantics, not an assumed submission order.
-\item \textbf{Storage consistency:} Verify the expected relationship between database metadata and stored files in both directions, including file sizes and hashes. Detect unexpected missing files, orphaned files or inconsistent metadata, allowing only explicitly permitted states. An accepted but unscanned file remains quarantined and unavailable for download.
+\item \textbf{Before testing:} The initial state, identifiers, relevant fields, entity counts, relationships and expected attachment hashes are recorded. The generator maintains an independent ledger of submitted operations, intended changes and observed outcomes.
+\item \textbf{During testing:} Verification covers returned records and site-history relationships, creation and update results, upload metadata and downloaded content (SHA-256), and the association of accepted AI analyses with the correct request and inspection. Exact read comparisons apply to individual read-only tests as specified in Section~\ref{sec:dataset-verification}. Authorization checks must reject unauthorized access.
+\item \textbf{After testing:} The ledger is reconciled against the persisted state. Checks cover entity counts, uniqueness, referential integrity, intended updates, unchanged records, and absence of unintended duplicates or partial changes. Timed-out operations are reconciled against actual committed outcomes rather than assuming a timeout implies rollback. Concurrent updates are evaluated against the intended operation semantics, not an assumed submission order.
+\item \textbf{Storage consistency:} For real storage, verification covers the expected relationship between database metadata and stored files in both directions, including file sizes and hashes. Checks detect unexpected missing files, orphaned files or inconsistent metadata, allowing only explicitly permitted states. An accepted but unscanned file remains quarantined and unavailable for download.
 \end{itemize}
 
 Expensive reconciliation checks are performed outside the timed measurement interval; they do not alter reported throughput or latency. Failed operations must leave no unintended state changes. The concrete workload-specific verification rules and record selection are specified in Section~2.4. The combination of response validation, state reconciliation and monitoring provides evidence for the tested configuration, not a proof of correctness under every possible concurrency or failure sequence.
@@ -790,11 +790,11 @@ The seven isolated fault scenarios in Section~\ref{sec:resilience} are tested at
 
 \textbf{Procedure.}
 \begin{enumerate}[leftmargin=*,nosep,topsep=3pt]
-\item Establish the initial state and start the mixed sustained workload. Apply the common stabilization criteria and measure pre-failure latency, error rates, resource consumption and outstanding work.
-\item Introduce one fault and record its actual onset. Maintain the fault for the duration in Table~\ref{tab:failure-large} or Table~\ref{tab:failure-multi}, while continuing to submit normal workload requests. Use an isolated experimental environment; storage-exhaustion tests must not fill the physical host's working disk or compromise unrelated data.
-\item Observe affected and unaffected categories throughout the fault. Record controlled errors, service interruption, resumption, degraded-operation latency, resource behaviour and accumulated work. For a high-availability requirement, verify that service resumes within the allowed interruption while the original failed component is still unavailable.
-\item Restore the failed component after the prescribed duration. Continue the workload while measuring application recovery and backlog clearance, using the applicable deadlines in Section~\ref{sec:resilience}. Record any manual application recovery action separately from the action that removes the injected fault.
-\item Reconcile the resulting application and storage state using the extended integrity checks. Record any lost or duplicated accepted work, unintended partial changes, corrupted files or authorization violations. Restore the test environment to its defined starting state before the next fault scenario.
+\item The initial state is established and the mixed sustained workload begins. The common stabilization criteria apply, and pre-failure latency, error rates, resource consumption and outstanding work are measured.
+\item One fault is introduced and its actual onset is recorded. The fault remains in effect for the duration in Table~\ref{tab:failure-large} or Table~\ref{tab:failure-multi}, while normal workload requests continue. The experiments use an isolated environment; storage-exhaustion tests must not fill the physical host's working disk or compromise unrelated data.
+\item Affected and unaffected categories are observed throughout the fault. Controlled errors, service interruption, resumption, degraded-operation latency, resource behaviour and accumulated work are recorded. For high availability, verification establishes whether service resumes within the allowed interruption while the original failed component is still unavailable.
+\item The failed component is restored after the prescribed duration. The workload continues while application recovery and backlog clearance are measured against the applicable deadlines in Section~\ref{sec:resilience}. Any manual application recovery action is recorded separately from the action that removes the injected fault.
+\item The resulting application and storage state is reconciled using the extended integrity checks. Any lost or duplicated accepted work, unintended partial changes, corrupted files or authorization violations are recorded. The test environment is restored to its defined starting state before the next fault scenario.
 \end{enumerate}
 
 Figure~\ref{fig:resilience-vs-ha} shows how service interruption and recovery are measured relative to the injected database fault.
@@ -822,45 +822,45 @@ Figure~\ref{fig:resilience-vs-ha} shows how service interruption and recovery ar
 
 \textbf{Acceptance criteria.} The failure-specific tables in Section~\ref{sec:resilience} define what is allowed during each injected fault. In other words, a deliberate outage is judged against its own interruption, recovery and degradation limits rather than against the normal-operation stabilization rules.
 \begin{itemize}
-\item \textbf{Interruption and performance:} Compare the measured user-visible interruption and recovery times with the scenario limits. Assess unaffected operations against normal targets, subject to the worker-failure allowance. Where permitted, the 10\% latency increase is relative to the measured pre-failure p50 and p95. Apply the applicable normal latency targets again after recovery.
-\item \textbf{Errors:} Count all failures and report permitted-interruption failures separately. Exclude only the permitted interruption for affected operations from the scenario's normal error-rate denominator and numerator. Fault-induced failed requests must return controlled errors within 1 s. Failure-injection results are not pooled with normal-operation reliability results.
-\item \textbf{Deferred work:} Verify normal AI request acceptance and normal upload acceptance outside permitted interruptions, with unscanned files inaccessible. Compare accumulated AI and scanning work against their measured normal levels and the respective clearance deadlines after provider or scanner restoration. External completion remains provider-dependent.
-\item \textbf{Resources and integrity:} Observe resource consumption and fault isolation throughout the fault. The normal quantitative growth limits are not used as pass/fail thresholds during the injected outage because some temporary backlog or resource growth is expected under fault conditions. Instead, these measurements are recorded to show whether the fault remains isolated or cascades into broader resource exhaustion. Enforce data integrity and authorization throughout, and the scenario's manual-intervention policy. Record resource exhaustion, backlog trends and any continuing abnormal behaviour after restoration.
+\item \textbf{Interruption and performance:} Measured user-visible interruption and recovery times are compared with the scenario limits. Unaffected operations are assessed against normal targets, subject to the worker-failure allowance. Where permitted, the 10\% latency increase is relative to the measured pre-failure p50 and p95. The applicable normal latency targets apply again after recovery.
+\item \textbf{Errors:} All failures are counted and permitted-interruption failures are reported separately. Only the permitted interruption for affected operations is excluded from the scenario's normal error-rate denominator and numerator. Fault-induced failed requests must return controlled errors within 1 s. Failure-injection results are not pooled with normal-operation reliability results.
+\item \textbf{Deferred work:} Verification covers normal AI request acceptance and normal upload acceptance outside permitted interruptions, with unscanned files inaccessible. Accumulated AI and scanning work is compared with measured normal levels and the respective clearance deadlines after provider or scanner restoration. External completion remains provider-dependent.
+\item \textbf{Resources and integrity:} Resource consumption and fault isolation are observed throughout the fault. The normal quantitative growth limits are not used as pass/fail thresholds during the injected outage because some temporary backlog or resource growth is expected under fault conditions. Instead, these measurements are recorded to show whether the fault remains isolated or cascades into broader resource exhaustion. Data integrity, authorization and the scenario's manual-intervention policy apply throughout. Resource exhaustion, backlog trends and any continuing abnormal behaviour after restoration are recorded.
 \end{itemize}
 
 
 \clearpage
 \subsection{Workload specifications}\label{sec:workloads}
-The workloads in this section define the operations submitted by the load generator, independently of the test duration and traffic profile in Section~\ref{sec:testing}. The category proportions in Table~\ref{tab:mix} apply to mixed tests; individual tests use the corresponding category rate derived from Table~\ref{tab:scenarios}. The same operation specifications apply across business stages unless explicitly stated. All selections involving randomness use reproducible seeds. Exact synthetic payloads, record distributions and verification rules are deferred to Section~2.5.
+The workloads in this section define the operations submitted by the load generator, independently of the test duration and traffic profile in Section~\ref{sec:testing}. The category proportions in Table~\ref{tab:mix} apply to mixed tests; individual tests use the corresponding category rate derived from Table~\ref{tab:scenarios}. The same operation specifications apply across business stages unless explicitly stated. All selections involving randomness use reproducible seeds. Synthetic payloads, record distributions and verification rules are deferred to Section~2.5.
 
 \subsubsection{List browsing and related-data retrieval}
 The read workload represents two common user activities: browsing collections to locate records and retrieving related information for an identified site or record. Each accounts for 41\% of overall traffic. These categories describe the purpose of an API request, not the number of joins or its measured execution cost; a large-offset list query may be more expensive than a filtered relational query.
 
 \textbf{List browsing (41\%).}
 \begin{itemize}
-\item Cycle through \texttt{GET} collection endpoints for attachments, clients, certifications, certifiers, findings, rules, regulations and sites.
-\item For paginated endpoints, retrieve the last five available pages with a limit of 100 records per page. If fewer pages exist, retrieve only those available. Endpoints without pagination are requested without pagination parameters.
+\item The workload cycles through \texttt{GET} collection endpoints for attachments, clients, certifications, certifiers, findings, rules, regulations and sites.
+\item For paginated endpoints, the workload retrieves the last five available pages with a limit of 100 records per page. If fewer pages exist, only those available are retrieved. Endpoints without pagination are requested without pagination parameters.
 \item No optional filters are applied, including the archive filter; the endpoint's default archive behaviour is retained. The final pages are chosen to exercise large offsets conservatively rather than to reproduce observed user navigation.
 \end{itemize}
 
 \textbf{Related-data retrieval (41\%).}
 \begin{itemize}
 \item Four out of five requests, in expectation, are filtered collection reads; one out of five is a site-history request. The filtered requests cycle through eligible GET collection endpoints. Selection of filtered read versus site history is probabilistic (80\% and 20\% respectively), not a five-request batch.
-\item Predefine compatible pairs of supported filters for each eligible endpoint; randomly select from those pairs and use valid, mutually consistent identifiers. Where fewer than two compatible filters exist, use the available applicable filters. Exact pairs are established with the dataset.
-\item Select from preidentified sites with substantial related inspection, finding and attachment data, using reproducible random selection. The definition of substantial history and the associated record-selection rules are deferred to dataset design.
-\item Archived records are excluded. No pagination is requested; the intended response contains all matching records. Actual endpoint support and any default pagination limits must be checked before execution.
+\item Each eligible endpoint has predefined combinations of supported filters. The workload selects randomly from these combinations using valid, mutually consistent identifiers. Where fewer than two compatible filters exist, the available applicable filters are used. Exact combinations are defined in Section~\ref{sec:dataset-selection}.
+\item The workload selects from preidentified sites with substantial related inspection, finding and attachment data, using reproducible random selection. Site complexity and record-selection rules are defined in Section~\ref{sec:dataset-selection}.
+\item Archived records are excluded. Small filtered collections and site histories are retrieved without pagination; potentially large filtered collections use pagination where supported. Existing endpoint limitations are retained in baseline tests. See Section~\ref{sec:dataset-selection}.
 \end{itemize}
 
 Both categories are submitted independently under the open-loop timing rules. The latency targets are defined in Table~\ref{tab:latency}.
 
 \clearpage
 \subsubsection{Record creation and updates}
-Write operations account for 7\% of offered traffic, of which 80\% are insertions and 20\% updates (5.6\% and 1.4\% of total traffic respectively). Attachment creation is excluded from this category.
+Write operations account for 7\% of submitted traffic, of which 80\% are insertions and 20\% updates (5.6\% and 1.4\% of total traffic respectively). Attachment creation is excluded from this category.
 \begin{itemize}
-\item Cycle through supported non-attachment creation and update operations using weights proportional to the corresponding entity counts in the initial synthetic dataset. Normalize weights over eligible operations separately for inserts and updates; the retained-data proportions are a synthetic frequency assumption, not measured write frequencies.
-\item Create records using representative valid payloads and randomly selected valid parent records from the initial dataset. No request depends on a record created by another request during the test.
-\item Select update targets randomly from valid initial record identifiers. Concurrent modifications of the same record are permitted. Verification must account for the intended update semantics rather than assuming submission order determines the final state.
-\item Payload values and correctness checks are specified with the synthetic dataset. In the dedicated long-duration update test, the entire write-category rate is allocated to updates, as specified in Section~\ref{sec:extended-tests}.
+\item The workload cycles through supported non-attachment creation and update operations using weights proportional to the corresponding entity counts in the initial synthetic dataset. Weights are normalized over eligible operations separately for inserts and updates; the retained-data proportions are a synthetic frequency assumption, not measured write frequencies.
+\item Records are created using representative valid payloads and randomly selected valid parent records from the initial dataset. No request depends on a record created by another request during the test.
+\item Update targets are selected randomly from valid initial record identifiers. Concurrent modifications of the same record are permitted. Verification must account for the intended update semantics rather than assuming submission order determines the final state.
+\item Payload values and correctness checks are specified in Section~\ref{sec:synthetic-data}. In the dedicated long-duration update test, the entire write-category rate is allocated to updates, as specified in Section~\ref{sec:extended-tests}.
 \end{itemize}
 
 \subsubsection{Attachment uploads and downloads}
@@ -882,15 +882,15 @@ DOCX & 10\%\\
 \end{tabularx}
 \end{minipage}\par
 
-\textbf{Uploads.} Pregenerate valid representative files for each format at logarithmically spaced sizes. For each request, draw a target size from the seeded distribution and select the closest available file of the selected type. Generation is outside the measurement interval; the realized size distribution and mean are checked against the target of 5 MB and maximum of 100 MB. File reuse must not artificially improve measured performance through caching or deduplication. Use random valid initial certification and finding associations with consistent relationships, representative largely repeated metadata, and ClamAV scanning for all uploads. The deferred-scanning rules in Section~\ref{sec:resilience} apply during scanner outages.
+\textbf{Uploads.} Valid representative files are pregenerated for each format at logarithmically spaced sizes. For each request, a target size is drawn from the seeded distribution and the closest available file of the selected type is selected. Generation is outside the measurement interval; the realized size distribution and mean are checked against the target of 5 MB and maximum of 100 MB. File reuse may affect measured performance through caching or deduplication, as discussed in Section~\ref{sec:dataset-files}. Uploads use random valid initial certification and finding associations with consistent relationships, representative largely repeated metadata, and ClamAV scanning for all uploads. The deferred-scanning rules in Section~\ref{sec:resilience} apply during scanner outages.
 
-\textbf{Downloads.} Randomly select existing initial attachments according to the same format and size distributions, permitting repeated selection. Download the entire file rather than a byte range. File hashes, metadata and association checks are defined during dataset design. Actual file sizes and transferred bytes are recorded for both directions.
+\textbf{Downloads.} Downloads select existing initial attachments randomly according to the same format and size distributions, permitting repeated selection. The entire file is downloaded rather than a byte range. File hashes, metadata and association checks are defined in Section~\ref{sec:dataset-verification}. Actual file sizes and transferred bytes are recorded for both directions.
 
 \clearpage
 \subsubsection{AI analysis}
-AI analysis represents 2\% of total traffic. Select sites with substantial inspection history; repeated analyses of the same site are permitted. The endpoint input is the site identifier (\texttt{site\_id}); other analysis settings remain fixed and regulatory retrieval (RAG) is enabled for every analysis.
+AI analysis represents 2\% of total traffic. Sites with substantial inspection history are selected; repeated analyses of the same site are permitted. The endpoint input is the site identifier (\texttt{site\_id}); other analysis settings remain fixed and regulatory retrieval (RAG) is enabled for every analysis.
 
-\textbf{Provider model.} Use a preset simulated provider calibrated from preliminary studies of small, medium and large analysis inputs (defined by inspection and regulatory context size, not business stage). The studies inform latency variability, input/output token consumption and cost. Simulated response content and sizes, the input-size classes and their selection proportions are specified later. Real-provider experiments are limited to 100 requests and USD~10 total expenditure, whichever is reached first. This budget is a calibration constraint, not a reliability sample target.
+\textbf{Provider model.} The workload uses a preset simulated provider calibrated from preliminary studies of small, medium and large analysis inputs (defined by inspection and regulatory context size, not business stage). The studies inform latency variability, input/output token consumption and cost. Simulated response content and sizes, the input-size classes and their selection proportions are specified later. Real-provider experiments are limited to 100 requests and USD~10 total expenditure, whichever is reached first. This budget is a calibration constraint, not a reliability sample target.
 
 The assumed Scale-tier provider limits are 10,000 requests/min, 10 million input tokens/min and 2 million output tokens/min, with a USD~200,000 monthly spend cap. These are study assumptions supplied for the provider model, not independently verified contractual entitlements. Rate limiting is expected to prevent nominal quota exceedance; unexpected HTTP 429 responses must nevertheless be handled. The per-call timeout is 10 min; all waiting and retries count towards end-to-end completion latency.
 
@@ -914,25 +914,391 @@ The request-rate limit has considerable nominal headroom. Token throughput and c
 For an illustrative annual activity of 2,444 h (the attachment-based activity assumption in Section~1), AI demand at 2.5 analyses/s gives approximately 1.83 million analyses/month and a maximum mean cost of USD~0.109 per analysis under the assumed spend cap. Continuous sustained operation for 30 days instead gives 6.48 million analyses and a budget of approximately USD~0.031 per analysis. These are expenditure scenarios, not observed usage; actual AI activity need not follow attachment generation.
 
 \clearpage
-\textbf{Provider failure simulation.} Assume a conservative baseline per-call success probability of 99.3\%, or 0.7\% server-side failures. This is an explicit synthetic modelling assumption, not a conversion of status-page uptime into measured request reliability. The simulated errors are HTTP 500 (\texttt{api\_error}), HTTP 504 (\texttt{timeout\_error}) and HTTP 529 (\texttt{overloaded\_error}); their relative frequencies remain to be defined. HTTP 429 (\texttt{rate\_limit\_error}) is not injected as a routine random failure. Provider error responses use a structured error envelope containing the outer type, error type, message and request identifier. A client-side timeout may instead yield no HTTP response. Deliberate 20 min provider outages and server-error scenarios are separate from this baseline simulation (Section~\ref{sec:failure-tests}).
+\textbf{Provider failure simulation.} The model assumes a conservative baseline per-call success probability of 99.3\%, or 0.7\% server-side failures. This is an explicit synthetic modelling assumption, not a conversion of status-page uptime into measured request reliability. The simulated errors are HTTP 500 (\texttt{api\_error}), HTTP 504 (\texttt{timeout\_error}) and HTTP 529 (\texttt{overloaded\_error}); their relative frequencies remain to be defined. HTTP 429 (\texttt{rate\_limit\_error}) is not injected as a routine random failure. Provider error responses use a structured error envelope containing the outer type, error type, message and request identifier. A client-side timeout may instead yield no HTTP response. Deliberate 20 min provider outages and server-error scenarios are separate from this baseline simulation (Section~\ref{sec:failure-tests}).
 
 The application-level AI success target remains 99.9\%, distinct from the per-call provider assumption. The simulation assesses application behaviour under the chosen model; neither it nor the limited paid calibration establishes real-provider reliability.
 
 \subsubsection{Authentication}
-Authentication accounts for 1\% of total offered traffic. Select existing users randomly with replacement according to the requested authentication role mix: 80\% inspectors, 15\% editors and 5\% viewers. Use valid credentials in 95\% of requests and invalid credentials in 5\%. Expected rejections are measured for latency but excluded from unexpected failure counts; accepting invalid credentials is an authorization failure.
+Authentication accounts for 1\% of total submitted traffic. Existing users are selected randomly, allowing repeated selection according to the requested authentication role mix: 80\% inspectors, 15\% reviewers and 5\% viewers. Valid credentials are used in 95\% of requests and invalid credentials in 5\%. Expected rejections are measured for latency but excluded from unexpected failure counts; accepting invalid credentials is an authorization failure.
 
-Protected operations use independently pregenerated valid JWTs with sufficient validity for the test duration, rather than tokens returned by the authentication workload. This avoids dependencies between request streams. User identities and permission assignments must support the requested operation, including inspection assignment checks. Exact credential construction and correctness verification are deferred to dataset design.
+Protected operations use independently pregenerated valid JWTs with sufficient validity for the test duration, rather than tokens returned by the authentication workload. This avoids dependencies between request streams. User identities and permission assignments must support the requested operation, including inspection assignment checks. Credential construction and correctness verification are defined in Section~\ref{sec:synthetic-data}.
 
 \subsubsection{Mixed workload}\label{sec:mixed-workload}
-The mixed workload uses a single open-loop offered request schedule with jitter as defined in Section~\ref{sec:test-principles}. Independently select the category of each submission according to the probabilities in Table~\ref{tab:mix}. The category-specific rules above then determine its operation and payload. The realized category counts are recorded; small samples need not reproduce the target proportions exactly.
+The mixed workload uses a single open-loop request submission schedule with jitter as defined in Section~\ref{sec:test-principles}. The category of each submission is selected independently according to the probabilities in Table~\ref{tab:mix}. The category-specific rules above then determine its operation and payload. The realized category counts are recorded; small samples need not reproduce the target proportions exactly.
 \begin{itemize}
 \item All categories share the same underlying dataset. Explicit target and parent identifiers are selected exclusively from the initial dataset, while newly created records may naturally appear in query results.
-\item Use the minimum authorized role required by each protected operation and valid assignment relationships; the authentication role mix is not imposed on unrelated protected requests.
+\item Protected operations use the minimum authorized role required by each protected operation and valid assignment relationships; the authentication role mix is not imposed on unrelated protected requests.
 \item Concurrent requests, including modifications of the same record, are allowed. There is no dependency on completion of preceding requests, and no artificial batching of the browsing or related-data requests.
-\item Evaluate each category independently against its applicable latency, error and correctness requirements. Mixed tests expose contention and cross-category effects at the end of each business stage. The same mixture is used for mixed long-duration and failure-injection tests.
+\item Each category is evaluated independently against its applicable latency, error and correctness requirements. Mixed tests expose contention and cross-category effects at the end of each business stage. The same mixture is used for mixed long-duration and failure-injection tests.
 \end{itemize}
 
-Exact filter pairs, page-count calculation, entity and user selection pools, synthetic payload generation, file-size increments, analysis calibration parameters and expected-state reconciliation rules remain to be established before executing the benchmarks. Section~2.5 will define the synthetic dataset and its verification data.
+Section~\ref{sec:synthetic-data} specifies filter combinations, entity and identity selection, synthetic payloads, file-size increments and expected-state reconciliation. The AI calibration parameters remain to be established experimentally.
+
+\clearpage
+\subsection{Synthetic dataset design}\label{sec:synthetic-data}
+The synthetic dataset represents the retained inspection history defined in Section~1, with controlled variation in relationship cardinalities, record contents and file sizes. The generator is independent of the benchmark driver. Initial datasets are restored between executions, and the same workload configuration is used when comparing successive implementations. The design below describes planned experiments, not generated volumes or observed performance.
+
+\subsubsection{Dataset dimensions and physical capacity}\label{sec:dataset-dimensions}
+Table~\ref{tab:physical-counts} expands the original entity model to include supporting tables. Each inspector occupies one row in the users table. The user population comprises approximately 85\% of employees, including inspectors, reviewers, viewers and one administrator. The authentication traffic mix is independent of the population mix.
+
+\begin{minipage}{\linewidth}
+\captionof{table}{Target synthetic database row counts and preliminary mean row-size measurements.}\label{tab:physical-counts}
+\small
+\begin{tabularx}{\linewidth}{Y r r r r}
+\toprule
+\textbf{Table} & \textbf{Bytes/row} & \textbf{Medium} & \textbf{Large} & \textbf{Multinational}\\
+\midrule
+Clients &85&2,250&60,000&1,500,000\\
+Sites &89&2,475&66,000&1,650,000\\
+Users &119&128&3,400&85,000\\
+Certifiers &63&10&50&200\\
+Regulations &137&150&4,000&100,000\\
+Rules &111&4,500&120,000&3,000,000\\
+Certifications &64&34,650&924,000&23,100,000\\
+Findings &75&346,500&9,240,000&231,000,000\\
+Attachments &131&693,000&18,480,000&462,000,000\\
+Finding--attachment links &36&1,039,500&27,720,000&693,000,000\\
+Audit events &96&1,181,250&31,500,000&787,500,000\\
+RAG documents &251&150&4,000&100,000\\
+RAG clauses &1,363&15,000&400,000&10,000,000\\
+RAG clause embeddings &3,208&15,000&400,000&10,000,000\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+The supporting-table counts are derived as follows:
+\begin{itemize}
+\item Users: 75/2,000/50,000 inspectors and 53/1,400/35,000 other users, including one administrator per stage. The remaining non-administrative accounts are divided between reviewers and viewers in a 3:1 ratio, rounded to whole accounts. Certifier counts are independent modelling assumptions.
+\item Finding--attachment links: 1.5 distinct finding associations per attachment on average, including unattached-to-finding files. For generation purposes, each regulation is assigned a pool of distinct certifiers comprising 30\% of the certifiers. The relationships are realized through certification records, not a separate association table.
+\item Audit events: 1.25 events per original non-attachment modelled entity and one per attachment, assuming one creation event and one update per four non-attachment creations. This is a historical sizing model, not an assertion that all current service operations emit exactly one event.
+\item RAG: one source document per regulation, an average of 100 clauses per document and one embedding per clause.
+\end{itemize}
+
+\clearpage
+\textbf{Preliminary capacity estimates.} The row-size inputs come from a small existing database sample (between one and 365 rows per measured table). They are provisional: text and vector representation, external TOAST storage, indexes, page overhead and bloat can change the physical footprint. A factor of two is used for initial planning, not as a validated storage multiplier:
+\[
+S_{\mathrm{plan}}=2\sum_i N_i\bar b_i.
+\]
+The estimates cover the tables listed in Table~\ref{tab:physical-counts}.
+
+\begin{minipage}{\linewidth}
+\captionof{table}{Preliminary capacity estimates, decimal GB unless specified.}\label{tab:dataset-capacity}
+\begin{tabularx}{\linewidth}{Y r r r}
+\toprule
+\textbf{Quantity} &\textbf{Medium}&\textbf{Large}&\textbf{Multinational}\\
+\midrule
+Estimated database row bytes &0.339&9.050&226.240\\
+Physical database planning estimate &0.679&18.099&452.479\\
+Historical audit row bytes &0.113&3.024&75.600\\
+Physical database excluding historical audit &0.452&12.051&301.279\\
+Logical attachment payload &3.465 TB&92.4 TB&2.31 PB\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+These approximate values serve as initial capacity-planning estimates. Actual database sizes are recorded in the dataset manifest. WAL, temporary data and maintenance space are tracked separately. The 150 GB experimental dataset limit and approximately 50 GB initial disk headroom remain as specified in Table~\ref{tab:environment} and its accompanying text.
+
+\textbf{Experimental allocations.}
+\begin{itemize}
+\item Medium and large: the full modelled database counts are retained, with physical attachment data reduced to fit the remaining budget.
+\item Multinational individual short tests: relevant entity counts and their necessary dependencies are maximized within the budget. Full counts are retained where feasible. The resulting counts are recorded for every test.
+\item Multinational integrated tests: up to 100 GB is allocated to the database and 50 GB to attachment data. Historical audit events are omitted to preserve space for operational records and relationships; historical audit queries are outside the workload, and new audit events are generated normally. This reduces historical audit-index and table-size effects. The estimated non-audit footprint implies a preliminary upper fraction of approximately 33\%, before growth allowance. Additional smaller datasets reveal how latency, throughput and resource consumption change with database size and help identify nonlinear behaviour.
+\end{itemize}
+
+The full attachment capacity cannot be validated on the initial host. Real storage experiments assess only the physical volumes and I/O paths actually exercised. The gap between experimental and full retained volumes is too large to justify extrapolating storage performance: caching, file counts, storage layout and I/O bottlenecks may change nonlinearly at larger scales. Relational scaling trends may be examined at several dataset sizes, but cannot establish full-scale performance without measurements at that scale.
+
+\clearpage
+\subsubsection{Relationship cardinalities}\label{sec:dataset-cardinalities}
+Relationship counts are deliberately heterogeneous. Variable cardinalities are modelled using a shifted, upper-truncated negative binomial distribution with shape $r=2$ (Figure~\ref{fig:cardinality-distributions}). For the unshifted variable $X$,
+\[
+\Pr(X=k)=(k+1)p^2(1-p)^k,\qquad k=0,1,2,\ldots .
+\]
+The distribution is shifted by the minimum and normalized over the permitted range. The parameter $p$ is calibrated to the desired mean after truncation. Random sampling may produce totals that differ from the target counts; during dataset generation, sampled relationship counts are adjusted within their permitted ranges to match the aggregate targets in Table~\ref{tab:physical-counts} as closely as possible to the original distributions. The generator records realized means, ranges and quantiles.
+
+\begin{minipage}{\linewidth}
+\captionof{table}{Synthetic relationship-cardinality assumptions.}\label{tab:cardinalities}
+\begin{tabularx}{\linewidth}{Y r r r}
+\toprule
+\textbf{Relationship} &\textbf{Minimum}&\textbf{Mean}&\textbf{Maximum}\\
+\midrule
+Sites per client &1&1.1&10\\
+Certifications per site &0&14&56\\
+Findings per certification &0&10&50\\
+Attachments per certification &0&20&100\\
+Finding links per attachment &0&1.5&5\\
+Rules per regulation &1&30&150\\
+Clauses per RAG document &1&100&500\\
+Documents per regulation &1&1&1\\
+Embeddings per clause &1&1&1\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+Sites per client use a predominantly single-site population with a shifted negative binomial tail for multi-site clients, calibrated to the overall mean of 1.1. Certifications are assigned approximately uniformly across inspectors (462 per inspector over seven years at full target scale). Findings and attachments are generated independently conditional on certification. Links are subsequently constrained by the number of available distinct findings in the same certification; the mean link count is calibrated after applying this restriction. Each finding references a rule from the certification's regulation. Each certification references a regulation and a certifier selected from that regulation's assigned pool. The pool is a generator-side selection constraint, not a persisted business constraint. No artificial duplication of an association is used to meet a target count.
+
+\subsubsection{Temporal distribution and archive state}\label{sec:dataset-temporal}
+All timestamps are relative to a configurable fixed reference date. Clients and sites are assumed to exist at the beginning of the seven-year retention period; progressive organizational growth is not modelled. Certification dates are distributed uniformly across the period. Attachment timestamps respect their certification chronology. Certifications in the last two weeks are open; older certifications are closed. Findings belong to certifications from the corresponding period. Closed certifications have a synthetic result mix of 95\% Pass and 5\% Fail.
+
+Certifications, findings and attachments from the oldest year are archived. The first 10\% of generated clients and sites are archived independently of their inspection dates, so archived parents may have recent inspection history. All archive timestamps use the fixed reference date. Regulations, rules, certifiers and users are not archived in the initial dataset. Historical audit events use a common representative timestamp. These choices represent deterministic synthetic states, not actual retention or archive policies.
+
+\clearpage
+\begin{minipage}{\linewidth}
+\captionof{figure}{Illustrative theoretical relationship-count distributions. An attachment can link only to distinct findings of its own certification, up to five or the number of available findings, whichever is smaller.}\label{fig:cardinality-distributions}
+\centering
+\begin{minipage}{0.475\linewidth}\centering
+\begin{tikzpicture}
+\begin{axis}[width=\linewidth,height=3.6cm,title={Sites per client},title style={font=\small\bfseries},label style={font=\scriptsize},tick label style={font=\scriptsize},ylabel={Probability (\%)},xtick={1,2,4,6,8,10},xmin=0.6,xmax=10.4,ymin=0,axis lines=left,scaled ticks=false,grid=major,grid style={gray!15},enlarge y limits={upper,value=0.1}]
+\addplot[ybar,bar width=4pt,teal,fill=teal!55] coordinates {(1,95.0000000) (2,2.2184348) (3,1.4820132) (4,0.7425381) (5,0.3306990) (6,0.1380760) (7,0.0553446) (8,0.0215674) (9,0.0082331) (10,0.0030938)};
+\end{axis}
+\end{tikzpicture}
+\end{minipage}
+\hfill
+\begin{minipage}{0.475\linewidth}\centering
+\begin{tikzpicture}
+\begin{axis}[width=\linewidth,height=3.6cm,title={Certifications per site},title style={font=\small\bfseries},label style={font=\scriptsize},tick label style={font=\scriptsize},ylabel={Probability (\%)},xmin=0,xmax=56,ymin=0,axis lines=left,scaled ticks=false,grid=major,grid style={gray!15},enlarge y limits={upper,value=0.1}]
+\addplot[no marks,thick,teal] coordinates {(0,1.5258922) (1,2.6756462) (2,3.5188017) (3,4.1134704) (4,4.5080969) (5,4.7429586) (6,4.8514434) (7,4.8611359) (8,4.7947408) (9,4.6708666) (10,4.5046909) (11,4.3085229) (12,4.0922802) (13,3.8638912) (14,3.6296351) (15,3.3944275) (16,3.1620615) (17,2.9354099) (18,2.7165937) (19,2.5071247) (20,2.3080227) (21,2.1199143) (22,1.9431141) (23,1.7776922) (24,1.6235295) (25,1.4803635) (26,1.3478254) (27,1.2254702) (28,1.1128011) (29,1.0092893) (30,0.9143889) (31,0.8275497) (32,0.7482262) (33,0.6758848) (34,0.6100096) (35,0.5501055) (36,0.4957013) (37,0.4463513) (38,0.4016360) (39,0.3611627) (40,0.3245649) (41,0.2915022) (42,0.2616591) (43,0.2347442) (44,0.2104891) (45,0.1886469) (46,0.1689914) (47,0.1513153) (48,0.1354293) (49,0.1211606) (50,0.1083519) (51,0.0968600) (52,0.0865549) (53,0.0773187) (54,0.0690444) (55,0.0616351) (56,0.0550035)};
+\end{axis}
+\end{tikzpicture}
+\end{minipage}
+\par\smallskip
+\begin{minipage}{0.475\linewidth}\centering
+\begin{tikzpicture}
+\begin{axis}[width=\linewidth,height=3.6cm,title={Findings per certification},title style={font=\small\bfseries},label style={font=\scriptsize},tick label style={font=\scriptsize},ylabel={Probability (\%)},xmin=0,xmax=50,ymin=0,axis lines=left,scaled ticks=false,grid=major,grid style={gray!15},enlarge y limits={upper,value=0.1}]
+\addplot[no marks,thick,teal] coordinates {(0,2.7609957) (1,4.6048561) (2,5.7600687) (3,6.4045222) (4,6.6760117) (5,6.6806493) (6,6.4995876) (7,6.1943835) (8,5.8112686) (9,5.3845422) (10,4.9392591) (11,4.4933547) (12,4.0593187) (13,3.6455090) (14,3.2571798) (15,2.8972822) (16,2.5670840) (17,2.2666476) (18,1.9951954) (19,1.7513872) (20,1.5335283) (21,1.3397246) (22,1.1679951) (23,1.0163535) (24,0.8828641) (25,0.7656804) (26,0.6630684) (27,0.5734201) (28,0.4952600) (29,0.4272448) (30,0.3681608) (31,0.3169175) (32,0.2725402) (33,0.2341617) (34,0.2010135) (35,0.1724170) (36,0.1477746) (37,0.1265616) (38,0.1083186) (39,0.0926444) (40,0.0791887) (41,0.0676471) (42,0.0577548) (43,0.0492825) (44,0.0420313) (45,0.0358293) (46,0.0305281) (47,0.0259994) (48,0.0221329) (49,0.0188336) (50,0.0160196)};
+\end{axis}
+\end{tikzpicture}
+\end{minipage}
+\hfill
+\begin{minipage}{0.475\linewidth}\centering
+\begin{tikzpicture}
+\begin{axis}[width=\linewidth,height=3.6cm,title={Attachments per certification},title style={font=\small\bfseries},label style={font=\scriptsize},tick label style={font=\scriptsize},ylabel={Probability (\%)},xmin=0,xmax=100,ymin=0,axis lines=left,scaled ticks=false,grid=major,grid style={gray!15},enlarge y limits={upper,value=0.1}]
+\addplot[no marks,thick,teal] coordinates {(0,0.8222657) (1,1.4954587) (2,2.0398484) (3,2.4732547) (4,2.8113252) (5,3.0677824) (6,3.2546445) (7,3.3824215) (8,3.4602898) (9,3.4962476) (10,3.4972533) (11,3.4693480) (12,3.4177649) (13,3.3470261) (14,3.2610281) (15,3.1631186) (16,3.0561639) (17,2.9426082) (18,2.8245272) (19,2.7036743) (20,2.5815224) (21,2.4592999) (22,2.3380235) (23,2.2185259) (24,2.1014811) (25,1.9874264) (26,1.8767814) (27,1.7698651) (28,1.6669108) (29,1.5680786) (30,1.4734673) (31,1.3831236) (32,1.2970514) (33,1.2152185) (34,1.1375637) (35,1.0640019) (36,0.9944291) (37,0.9287267) (38,0.8667646) (39,0.8084046) (40,0.7535028) (41,0.7019117) (42,0.6534824) (43,0.6080655) (44,0.5655127) (45,0.5256781) (46,0.4884186) (47,0.4535945) (48,0.4210705) (49,0.3907158) (50,0.3624043) (51,0.3360151) (52,0.3114322) (53,0.2885450) (54,0.2672482) (55,0.2474414) (56,0.2290295) (57,0.2119223) (58,0.1960347) (59,0.1812861) (60,0.1676005) (61,0.1549064) (62,0.1431365) (63,0.1322276) (64,0.1221202) (65,0.1127588) (66,0.1040911) (67,0.0960682) (68,0.0886446) (69,0.0817774) (70,0.0754268) (71,0.0695556) (72,0.0641291) (73,0.0591148) (74,0.0544826) (75,0.0502045) (76,0.0462542) (77,0.0426077) (78,0.0392421) (79,0.0361366) (80,0.0332717) (81,0.0306292) (82,0.0281924) (83,0.0259457) (84,0.0238747) (85,0.0219659) (86,0.0202070) (87,0.0185865) (88,0.0170938) (89,0.0157189) (90,0.0144528) (91,0.0132872) (92,0.0122140) (93,0.0112263) (94,0.0103173) (95,0.0094808) (96,0.0087112) (97,0.0080032) (98,0.0073520) (99,0.0067531) (100,0.0062023)};
+\end{axis}
+\end{tikzpicture}
+\end{minipage}
+\par\smallskip
+\begin{minipage}{0.475\linewidth}\centering
+\begin{tikzpicture}
+\begin{axis}[width=\linewidth,height=3.6cm,title={Finding links per attachment},title style={font=\small\bfseries},label style={font=\scriptsize},tick label style={font=\scriptsize},ylabel={Probability (\%)},xmin=-0.4,xmax=5.4,ymin=0,axis lines=left,scaled ticks=false,grid=major,grid style={gray!15},enlarge y limits={upper,value=0.1}]
+\addplot[ybar,bar width=4pt,teal,fill=teal!55] coordinates {(0,30.0120214) (1,27.7037625) (2,19.3530434) (3,12.0324751) (4,7.0007629) (5,3.8979348)};
+\end{axis}
+\end{tikzpicture}
+\end{minipage}
+\hfill
+\begin{minipage}{0.475\linewidth}\centering
+\begin{tikzpicture}
+\begin{axis}[width=\linewidth,height=3.6cm,title={Rules per regulation},title style={font=\small\bfseries},label style={font=\scriptsize},tick label style={font=\scriptsize},ylabel={Probability (\%)},xmin=1,xmax=150,ymin=0,axis lines=left,scaled ticks=false,grid=major,grid style={gray!15},enlarge y limits={upper,value=0.1}]
+\addplot[no marks,thick,teal] coordinates {(1,0.4146312) (2,0.7758777) (3,1.0888947) (4,1.3583948) (5,1.5886835) (6,1.7836925) (7,1.9470098) (8,2.0819075) (9,2.1913680) (10,2.2781073) (11,2.3445971) (12,2.3930851) (13,2.4256135) (14,2.4440363) (15,2.4500347) (16,2.4451320) (17,2.4307070) (18,2.4080059) (19,2.3781542) (20,2.3421665) (21,2.3009566) (22,2.2553460) (23,2.2060720) (24,2.1537954) (25,2.0991070) (26,2.0425339) (27,1.9845455) (28,1.9255583) (29,1.8659414) (30,1.8060203) (31,1.7460812) (32,1.6863747) (33,1.6271193) (34,1.5685044) (35,1.5106930) (36,1.4538247) (37,1.3980175) (38,1.3433706) (39,1.2899659) (40,1.2378698) (41,1.1871352) (42,1.1378028) (43,1.0899022) (44,1.0434535) (45,0.9984683) (46,0.9549507) (47,0.9128982) (48,0.8723024) (49,0.8331502) (50,0.7954238) (51,0.7591020) (52,0.7241602) (53,0.6905713) (54,0.6583059) (55,0.6273329) (56,0.5976195) (57,0.5691319) (58,0.5418355) (59,0.5156949) (60,0.4906744) (61,0.4667382) (62,0.4438504) (63,0.4219751) (64,0.4010768) (65,0.3811205) (66,0.3620714) (67,0.3438955) (68,0.3265592) (69,0.3100298) (70,0.2942753) (71,0.2792643) (72,0.2649665) (73,0.2513522) (74,0.2383927) (75,0.2260601) (76,0.2143273) (77,0.2031683) (78,0.1925579) (79,0.1824715) (80,0.1728858) (81,0.1637781) (82,0.1551265) (83,0.1469101) (84,0.1391086) (85,0.1317028) (86,0.1246740) (87,0.1180044) (88,0.1116768) (89,0.1056748) (90,0.0999828) (91,0.0945858) (92,0.0894692) (93,0.0846194) (94,0.0800233) (95,0.0756682) (96,0.0715422) (97,0.0676339) (98,0.0639322) (99,0.0604269) (100,0.0571080) (101,0.0539659) (102,0.0509917) (103,0.0481768) (104,0.0455130) (105,0.0429925) (106,0.0406079) (107,0.0383522) (108,0.0362186) (109,0.0342007) (110,0.0322926) (111,0.0304884) (112,0.0287827) (113,0.0271702) (114,0.0256460) (115,0.0242055) (116,0.0228442) (117,0.0215579) (118,0.0203424) (119,0.0191942) (120,0.0181094) (121,0.0170848) (122,0.0161171) (123,0.0152031) (124,0.0143401) (125,0.0135251) (126,0.0127556) (127,0.0120292) (128,0.0113434) (129,0.0106961) (130,0.0100851) (131,0.0095085) (132,0.0089643) (133,0.0084507) (134,0.0079661) (135,0.0075089) (136,0.0070776) (137,0.0066706) (138,0.0062868) (139,0.0059247) (140,0.0055831) (141,0.0052610) (142,0.0049573) (143,0.0046708) (144,0.0044007) (145,0.0041460) (146,0.0039058) (147,0.0036794) (148,0.0034660) (149,0.0032647) (150,0.0030751)};
+\end{axis}
+\end{tikzpicture}
+\end{minipage}
+\par\smallskip
+\begin{minipage}{0.475\linewidth}\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.96\linewidth,height=3.6cm,title={Clauses per RAG document},title style={font=\small\bfseries},label style={font=\scriptsize},tick label style={font=\scriptsize},ylabel={Probability (\%)},xmin=1,xmax=500,ymin=0,axis lines=left,scaled ticks=false,grid=major,grid style={gray!15},enlarge y limits={upper,value=0.1}]
+\addplot[no marks,thick,teal] coordinates {(1,0.0390536) (2,0.0765641) (3,0.1125771) (4,0.1471373) (5,0.1802878) (6,0.2120711) (7,0.2425281) (8,0.2716988) (9,0.2996222) (10,0.3263362) (11,0.3518776) (12,0.3762824) (13,0.3995856) (14,0.4218210) (15,0.4430219) (16,0.4632204) (17,0.4824478) (18,0.5007347) (19,0.5181107) (20,0.5346046) (21,0.5502445) (22,0.5650578) (23,0.5790709) (24,0.5923098) (25,0.6047995) (26,0.6165645) (27,0.6276286) (28,0.6380147) (29,0.6477455) (30,0.6568428) (31,0.6653277) (32,0.6732210) (33,0.6805427) (34,0.6873123) (35,0.6935487) (36,0.6992705) (37,0.7044954) (38,0.7092409) (39,0.7135239) (40,0.7173609) (41,0.7207677) (42,0.7237598) (43,0.7263524) (44,0.7285601) (45,0.7303969) (46,0.7318769) (47,0.7330132) (48,0.7338189) (49,0.7343067) (50,0.7344888) (51,0.7343771) (52,0.7339830) (53,0.7333179) (54,0.7323926) (55,0.7312176) (56,0.7298031) (57,0.7281591) (58,0.7262952) (59,0.7242207) (60,0.7219447) (61,0.7194759) (62,0.7168229) (63,0.7139939) (64,0.7109968) (65,0.7078395) (66,0.7045294) (67,0.7010738) (68,0.6974797) (69,0.6937540) (70,0.6899033) (71,0.6859339) (72,0.6818521) (73,0.6776638) (74,0.6733749) (75,0.6689909) (76,0.6645173) (77,0.6599593) (78,0.6553220) (79,0.6506104) (80,0.6458292) (81,0.6409829) (82,0.6360760) (83,0.6311128) (84,0.6260975) (85,0.6210340) (86,0.6159261) (87,0.6107777) (88,0.6055923) (89,0.6003734) (90,0.5951243) (91,0.5898483) (92,0.5845484) (93,0.5792278) (94,0.5738892) (95,0.5685354) (96,0.5631692) (97,0.5577931) (98,0.5524096) (99,0.5470211) (100,0.5416299) (101,0.5362383) (102,0.5308482) (103,0.5254618) (104,0.5200810) (105,0.5147078) (106,0.5093438) (107,0.5039909) (108,0.4986507) (109,0.4933248) (110,0.4880146) (111,0.4827218) (112,0.4774476) (113,0.4721933) (114,0.4669604) (115,0.4617498) (116,0.4565629) (117,0.4514007) (118,0.4462643) (119,0.4411547) (120,0.4360727) (121,0.4310194) (122,0.4259955) (123,0.4210019) (124,0.4160393) (125,0.4111085) (126,0.4062101) (127,0.4013448) (128,0.3965132) (129,0.3917158) (130,0.3869533) (131,0.3822260) (132,0.3775345) (133,0.3728791) (134,0.3682603) (135,0.3636785) (136,0.3591340) (137,0.3546271) (138,0.3501582) (139,0.3457273) (140,0.3413349) (141,0.3369811) (142,0.3326661) (143,0.3283900) (144,0.3241531) (145,0.3199554) (146,0.3157970) (147,0.3116781) (148,0.3075986) (149,0.3035587) (150,0.2995583) (151,0.2955976) (152,0.2916764) (153,0.2877947) (154,0.2839526) (155,0.2801500) (156,0.2763868) (157,0.2726629) (158,0.2689783) (159,0.2653329) (160,0.2617265) (161,0.2581590) (162,0.2546303) (163,0.2511404) (164,0.2476889) (165,0.2442757) (166,0.2409008) (167,0.2375639) (168,0.2342647) (169,0.2310033) (170,0.2277792) (171,0.2245924) (172,0.2214426) (173,0.2183295) (174,0.2152531) (175,0.2122130) (176,0.2092090) (177,0.2062408) (178,0.2033083) (179,0.2004112) (180,0.1975491) (181,0.1947220) (182,0.1919294) (183,0.1891712) (184,0.1864470) (185,0.1837567) (186,0.1810998) (187,0.1784763) (188,0.1758857) (189,0.1733278) (190,0.1708023) (191,0.1683090) (192,0.1658475) (193,0.1634176) (194,0.1610189) (195,0.1586513) (196,0.1563143) (197,0.1540078) (198,0.1517314) (199,0.1494848) (200,0.1472677) (201,0.1450800) (202,0.1429212) (203,0.1407910) (204,0.1386893) (205,0.1366156) (206,0.1345697) (207,0.1325514) (208,0.1305602) (209,0.1285961) (210,0.1266585) (211,0.1247474) (212,0.1228623) (213,0.1210030) (214,0.1191692) (215,0.1173606) (216,0.1155770) (217,0.1138180) (218,0.1120835) (219,0.1103730) (220,0.1086864) (221,0.1070234) (222,0.1053836) (223,0.1037669) (224,0.1021729) (225,0.1006014) (226,0.0990521) (227,0.0975247) (228,0.0960191) (229,0.0945348) (230,0.0930718) (231,0.0916296) (232,0.0902081) (233,0.0888070) (234,0.0874261) (235,0.0860650) (236,0.0847236) (237,0.0834017) (238,0.0820989) (239,0.0808150) (240,0.0795498) (241,0.0783030) (242,0.0770745) (243,0.0758639) (244,0.0746711) (245,0.0734958) (246,0.0723378) (247,0.0711969) (248,0.0700728) (249,0.0689653) (250,0.0678743) (251,0.0667994) (252,0.0657405) (253,0.0646974) (254,0.0636699) (255,0.0626576) (256,0.0616606) (257,0.0606785) (258,0.0597111) (259,0.0587582) (260,0.0578197) (261,0.0568954) (262,0.0559850) (263,0.0550883) (264,0.0542053) (265,0.0533356) (266,0.0524791) (267,0.0516357) (268,0.0508051) (269,0.0499872) (270,0.0491817) (271,0.0483886) (272,0.0476076) (273,0.0468386) (274,0.0460814) (275,0.0453358) (276,0.0446017) (277,0.0438789) (278,0.0431673) (279,0.0424667) (280,0.0417768) (281,0.0410977) (282,0.0404291) (283,0.0397709) (284,0.0391229) (285,0.0384850) (286,0.0378570) (287,0.0372388) (288,0.0366303) (289,0.0360312) (290,0.0354416) (291,0.0348612) (292,0.0342898) (293,0.0337275) (294,0.0331740) (295,0.0326292) (296,0.0320929) (297,0.0315651) (298,0.0310457) (299,0.0305344) (300,0.0300313) (301,0.0295361) (302,0.0290487) (303,0.0285691) (304,0.0280971) (305,0.0276326) (306,0.0271754) (307,0.0267256) (308,0.0262829) (309,0.0258473) (310,0.0254186) (311,0.0249968) (312,0.0245817) (313,0.0241733) (314,0.0237714) (315,0.0233760) (316,0.0229869) (317,0.0226040) (318,0.0222273) (319,0.0218567) (320,0.0214920) (321,0.0211333) (322,0.0207803) (323,0.0204330) (324,0.0200913) (325,0.0197551) (326,0.0194244) (327,0.0190990) (328,0.0187790) (329,0.0184641) (330,0.0181543) (331,0.0178495) (332,0.0175497) (333,0.0172548) (334,0.0169647) (335,0.0166793) (336,0.0163986) (337,0.0161225) (338,0.0158508) (339,0.0155836) (340,0.0153208) (341,0.0150623) (342,0.0148080) (343,0.0145579) (344,0.0143119) (345,0.0140699) (346,0.0138319) (347,0.0135978) (348,0.0133676) (349,0.0131411) (350,0.0129184) (351,0.0126993) (352,0.0124839) (353,0.0122720) (354,0.0120636) (355,0.0118587) (356,0.0116572) (357,0.0114589) (358,0.0112640) (359,0.0110723) (360,0.0108838) (361,0.0106984) (362,0.0105161) (363,0.0103368) (364,0.0101605) (365,0.0099871) (366,0.0098166) (367,0.0096489) (368,0.0094841) (369,0.0093220) (370,0.0091626) (371,0.0090058) (372,0.0088517) (373,0.0087001) (374,0.0085511) (375,0.0084046) (376,0.0082605) (377,0.0081188) (378,0.0079795) (379,0.0078426) (380,0.0077079) (381,0.0075755) (382,0.0074453) (383,0.0073173) (384,0.0071915) (385,0.0070678) (386,0.0069461) (387,0.0068265) (388,0.0067089) (389,0.0065933) (390,0.0064797) (391,0.0063680) (392,0.0062581) (393,0.0061501) (394,0.0060440) (395,0.0059396) (396,0.0058370) (397,0.0057361) (398,0.0056369) (399,0.0055395) (400,0.0054436) (401,0.0053494) (402,0.0052568) (403,0.0051658) (404,0.0050763) (405,0.0049883) (406,0.0049018) (407,0.0048168) (408,0.0047332) (409,0.0046511) (410,0.0045703) (411,0.0044910) (412,0.0044130) (413,0.0043363) (414,0.0042609) (415,0.0041868) (416,0.0041140) (417,0.0040424) (418,0.0039720) (419,0.0039029) (420,0.0038349) (421,0.0037681) (422,0.0037024) (423,0.0036378) (424,0.0035744) (425,0.0035120) (426,0.0034508) (427,0.0033905) (428,0.0033313) (429,0.0032731) (430,0.0032159) (431,0.0031597) (432,0.0031045) (433,0.0030502) (434,0.0029968) (435,0.0029444) (436,0.0028929) (437,0.0028422) (438,0.0027924) (439,0.0027435) (440,0.0026954) (441,0.0026482) (442,0.0026018) (443,0.0025561) (444,0.0025113) (445,0.0024672) (446,0.0024239) (447,0.0023813) (448,0.0023395) (449,0.0022984) (450,0.0022580) (451,0.0022183) (452,0.0021793) (453,0.0021410) (454,0.0021033) (455,0.0020663) (456,0.0020299) (457,0.0019942) (458,0.0019591) (459,0.0019246) (460,0.0018906) (461,0.0018573) (462,0.0018246) (463,0.0017924) (464,0.0017608) (465,0.0017297) (466,0.0016992) (467,0.0016692) (468,0.0016397) (469,0.0016108) (470,0.0015823) (471,0.0015543) (472,0.0015269) (473,0.0014999) (474,0.0014733) (475,0.0014473) (476,0.0014217) (477,0.0013965) (478,0.0013718) (479,0.0013475) (480,0.0013236) (481,0.0013002) (482,0.0012772) (483,0.0012545) (484,0.0012323) (485,0.0012104) (486,0.0011890) (487,0.0011679) (488,0.0011471) (489,0.0011268) (490,0.0011068) (491,0.0010871) (492,0.0010678) (493,0.0010488) (494,0.0010302) (495,0.0010119) (496,0.0009939) (497,0.0009762) (498,0.0009589) (499,0.0009418) (500,0.0009251)};
+\end{axis}
+\end{tikzpicture}
+\end{minipage}
+\par\smallskip
+\end{minipage}\par
+The illustrations use a 95\% single-site share and calibrate the remaining multi-site tail to an average of three sites, giving an overall mean of 1.1. The displayed probabilities are model calculations, not observed data. The generator checks the realized distributions and exact aggregate totals.
+
+\clearpage
+\subsubsection{Record contents}\label{sec:dataset-content}
+The bulk dataset uses constraint-valid synthetic content rather than realistic narratives. Text lengths and data types should be representative of the existing records; required uniqueness and business relationships must be preserved. A separate small semantically realistic dataset will be prepared for AI-provider calibration, not for bulk performance experiments.
+
+\begin{minipage}{\linewidth}
+\captionof{table}{Synthetic payload and relationship construction.}\label{tab:synthetic-content}
+\small
+\begin{tabularx}{\linewidth}{>{\bfseries}l Y}
+\toprule
+Entity & Construction rules\\
+\midrule
+Clients & Unique valid synthetic NIFs, sequential company names and representative filler fields.\\
+Sites & Distinct representative addresses and valid client references.\\
+Users & Unique login identities; common test-only password stored as a hash; active accounts with roles and assignments; separate administrator.\\
+Certifiers & Unique synthetic names and representative filler fields.\\
+Regulations & Unique identifiers where required, filler titles and descriptions.\\
+Rules & Valid regulation reference, representative identifiers and filler descriptions.\\
+Certifications & Valid site, inspector, regulation and compatible certifier; dates and result according to the temporal model.\\
+Findings & Valid certification and corresponding regulation rule; representative text and archive state.\\
+Attachments & Metadata matching actual payload type and size; valid certification, optional compatible finding links; representative repeated descriptive metadata.\\
+Finding links & Distinct randomly selected findings belonging to the same certification.\\
+Audit events & Representative repeated historical event content, varying keys and other constrained fields as necessary.\\
+RAG documents & One per regulation, valid unique identifiers where required, filler source and title, consistent dates.\\
+RAG clauses & Representative text, metadata and valid document relationships.\\
+RAG embeddings & Distinct synthetic numerical vectors matching the real embedding dimension and normalization.\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+The AI workload retains real database vector retrieval and prompt assembly. Synthetic vectors are intended to exercise the retrieval path and index, not to represent meaningful semantic similarity. Query embeddings are generated using the real local embedding model, preserving its actual computation and resource demands. Provider latency and failure calibration uses the separate realistic input dataset (Section~\ref{sec:workloads}); no semantic-quality claim is made from the synthetic bulk workload.
+
+\clearpage
+\subsubsection{Physical attachment dataset and storage simulation}\label{sec:dataset-files}
+The generator produces valid representative PDF, JPEG, PNG, TXT and DOCX base files according to Table~\ref{tab:workload-filetypes}. The target size grid is logarithmic, beginning at 0.1 MB and increasing by a factor of 1.25, capped at 100 MB. This gives 32 target sizes per format, or 160 base files. The nominal base-file total is approximately 2.52 GB before additional variants. Actual sizes must be recorded because format overhead and encoding constraints may prevent exact matches.
+
+For each attachment, the generator samples the truncated log-normal target size and maps it to the nearest available size for the selected format. The realized distribution and mean are checked against Figure~\ref{fig:attachment-pdf}. The generator uses valid format-specific variations containing distinct fixed-length identifiers to avoid identical whole-file hashes where needed. Variant counts and the exact payload-generation method remain implementation parameters. Changing an identifier changes the file hash but does not eliminate block-level deduplication or all antivirus caching effects. Reuse of base content is therefore a limitation to be recorded.
+
+The manifest contains the actual type, size and SHA-256 hash of each generated payload. The mapping from attachment identity to expected payload must be reproducible, including newly uploaded records when served by the storage simulator. The same base pool is reused across growth stages.
+
+\begin{minipage}{\linewidth}
+\captionof{table}{Scope of real and simulated attachment storage.}\label{tab:storage-modes}
+\begin{tabularx}{\linewidth}{Y Y Y}
+\toprule
+\textbf{Operation} &\textbf{Real storage}&\textbf{Simulated permanent storage}\\
+\midrule
+HTTP upload/download &Actual payload transfer&Actual payload transfer\\
+Validation, authorization, associations, audit &Real application path&Real application path\\
+Antivirus and quarantine &Real scanning&Real scanning\\
+Permanent upload &Persisted payload&No permanent payload retention after processing\\
+Download &Persisted file retrieval&Expected generated payload\\
+Permanent storage integrity &Verify bytes and existence&Not evaluated\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+In real-storage runs, space is reserved for the base pool, initial persisted attachments and expected newly retained uploads throughout the test, with a 20\% margin on expected new upload volume. Temporary storage and database growth have separate allowances. In simulated-storage runs, the permanent upload volume does not accumulate; temporary uploads and quarantine may still accumulate while processing is outstanding and must be included in working-space calculations. Temporary files are removed once processing is complete. At multinational sustained upload demand, 37.5 MB/s corresponds to 135 GB/h, already exceeding the planned attachment allocation in one hour. Long or large tests therefore require simulation or a larger host. The simulation removes cumulative permanent storage consumption but retains actual HTTP payload transfer, request parsing, validation, antivirus scanning and response streaming. Replacing the complete transfer with an artificial delay would omit these resource costs and their interaction with other workloads. Simulated storage does not validate permanent storage I/O, durability or large-object-count performance.
+
+\clearpage
+\subsubsection{Workload record selection and filters}\label{sec:dataset-selection}
+Filtered retrieval uses the compatible parameter combinations in Table~\ref{tab:filter-pairs}. Combinations are selected uniformly within each endpoint, with compatible IDs from the initial dataset and preferably nonempty results. Open-only queries select eligible records from the final two weeks. Default archive behaviour is retained for browsing; related-data retrieval excludes archived records according to the endpoint semantics.
+
+\begin{minipage}{\linewidth}
+\captionof{table}{Predefined filter combinations for related-data retrieval.}\label{tab:filter-pairs}
+\small
+\begin{tabularx}{\linewidth}{l Y}
+\toprule
+\textbf{GET endpoint} &\textbf{Filter combinations}\\
+\midrule
+\texttt{/attachments} & \texttt{site\_id + rule\_id}; \texttt{site\_id + certification\_id}; \texttt{certification\_id + finding\_id}; \texttt{rule\_id + finding\_id}\\
+\texttt{/findings} & \texttt{site\_id + rule\_id}; \texttt{site\_id + certification\_id}; \texttt{certification\_id + attachment\_id}; \texttt{rule\_id + attachment\_id}; \texttt{site\_id + open\_only=true}\\
+\texttt{/certifications} & \texttt{site\_id + inspector\_id}; \texttt{site\_id + open\_only=true}; \texttt{inspector\_id + open\_only=true}\\
+\texttt{/sites} & \texttt{nif}\\
+\texttt{/regulations} & \texttt{certifier\_id}\\
+\texttt{/rules} & \texttt{regulation\_id}\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+The six filtered endpoints each receive one sixth of filtered demand (13.33\% of related-data traffic, or approximately 5.47\% of total demand). Site history receives the remaining 20\% of related-data traffic (8.2\% overall). Clients and certifiers have no applicable relationship filters and are used for list browsing instead. Small filtered collections are retrieved without pagination; large collections use pagination where supported. Site history remains unpaginated. Unsupported pagination is not simulated through a modified baseline API. For example, a certifier may be associated through certifications with approximately 30,000 regulations in the multinational dataset, depending on realized certification assignments. Unpaginated retrieval of such a collection is a baseline limitation and a candidate for optional diagnostic stress testing.
+
+\textbf{Complex sites.} A common pool serves site-history and AI requests. Active sites are ranked by the sum of associated certification, finding and attachment counts,
+\[
+C=N_{\mathrm{certifications}}+N_{\mathrm{findings}}+N_{\mathrm{attachments}},
+\]
+and the workload selects randomly from the top decile. This is a proxy for inspection-history complexity rather than a measured predictor of AI token consumption.
+
+\textbf{Write and identity selection.} Parents and update targets are uniformly selected from eligible initial non-archived records, with valid business relationships and permissions. Updates change representative editable field values without modifying keys or parent relationships. Concurrent changes to the same record are permitted. Protected operations select the least privileged eligible role, then a random eligible user, respecting inspector assignments. Protected requests use pregenerated JWTs. Administrator accounts are used only for operations requiring that role. Unauthorized access is tested separately, except for the specified invalid login attempts. All selections are seeded.
+
+\clearpage
+\subsubsection{Correctness and data-integrity verification}\label{sec:dataset-verification}
+The load generator maintains an independent request ledger. It records intended operations, payloads and identifiers, expected outcomes, actual responses and relevant timings; attachment operations also record expected content hashes. Initial counts, field values, relationships and expected payloads are available from the initial dataset or an independent snapshot. Lightweight response checks are performed for every request. Independent SQL and storage verification takes place after outstanding operations have drained, before restoring the dataset. Verification code must not reuse the application service queries under test. The additional CPU and I/O overhead of load-generator checks is monitored, even where it is excluded from reported HTTP latency.
+
+\begin{minipage}{\linewidth}
+\captionof{table}{Read-response verification coverage by test type.}\label{tab:read-verification}
+\begin{tabularx}{\linewidth}{Y c c}
+\toprule
+\textbf{Check}&\textbf{Individual}&\textbf{Mixed}\\
+\midrule
+HTTP outcome and response schema &Yes&Yes\\
+Duplicate identifiers within collections &Yes&Yes\\
+Filter, archive and authorization compliance &Yes&Yes\\
+Ordering and requested limit where applicable &Yes&Yes\\
+Nested parent--child consistency &Yes&Yes\\
+Exact expected identifiers and completeness &Yes&No\\
+Exact expected field values and page contents &Yes&No\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+\textbf{List and related-data reads.} Directly observable response properties are validated during execution. After individual read-only tests, independent database queries establish the expected identifiers, ordering, values and nested collections for each distinct endpoint and page or filter combination exercised; these are compared with the recorded responses. For mixed tests, concurrent writes may change both the contents and offsets of pages and the contents of filtered responses. The settled database is not an authoritative snapshot of every earlier response. Exact historical read comparison is therefore omitted in mixed tests, while response-level checks and final database integrity remain mandatory. This accepts a limitation in detecting transient read inconsistencies that arise only under concurrency.
+
+\textbf{Creation.} During execution, verification covers success status, schema, returned identity and matching submitted fields. Afterwards, each committed creation is reconciled with its ledger entry, persisted values, parent links and applicable audit events. The checks detect duplicate or partial records and unexpected creations. Table counts are reconciled from initial counts and committed additions; a timeout may have committed and must be investigated independently of the HTTP outcome. A failed operation must not leave a partial state. All checks apply to individual and mixed tests.
+
+\textbf{Updates.} Verification covers returned identity and modified values. Final values are reconciled per record and field against the last successful non-overlapping updates. For overlapping updates to the same field, verification accepts a value from the final competing successful updates where the order cannot be established; for independent field updates, both modifications must persist according to the endpoint semantics. Verification also covers untouched fields, unaffected records, parent links, record counts and applicable audit events. Commit order is not inferred from audit timestamps, sequential IDs or HTTP completion order. When overlapping requests each modify several fields, the final values must be consistent with applying each request as a complete operation. For example, two requests setting both a description and a comment cannot leave one value from each request unless another successful operation explains the combination. Final-state verification cannot establish every intermediate state or detect every overwritten incorrect update. Ambiguous committed outcomes must be reconciled, not silently discarded.
+
+\clearpage
+\textbf{Attachment uploads.} During execution, verification covers returned identity, metadata and associations. After processing, the expected database row, links, scan result and applicable audit events are verified, and failures are reconciled for unintended records or partial changes. Temporary-file cleanup is confirmed. Real-storage verification covers permanent existence, actual size, SHA-256 hash and absence of orphaned files in both directions. For simulated permanent storage, permanent existence, size, hash and orphan checks are not applicable. All relevant checks apply in individual and mixed tests.
+
+\textbf{Attachment downloads.} Every download is checked for expected status, filename and type, complete receipt, size and SHA-256 hash against the independent manifest. Hashing occurs after HTTP response timing ends; latency includes receiving the full payload. Downloads are checked for unintended persistent changes or residual temporary files. Both storage modes use the same response validation; simulated mode does not establish that the original file was persisted. The CPU cost of hashing on the shared host is monitored.
+
+\textbf{AI analysis.} Verification covers acceptance status, valid distinct job identity, association with the requested site, final outcome, acceptance and completion latency, and completed response schema. After draining, accepted jobs are reconciled with terminal states; lost or duplicate jobs, result associations, provider failure handling and unexpected pending resources are checked. RAG retrieval and prompt assembly are exercised in both mocked and real-provider experiments. Semantic output quality is evaluated separately from scalability. Exact lifecycle and persistence checks will depend on the eventual processing architecture.
+
+\textbf{Authentication.} Independent verification covers expected credential acceptance or rejection, successful response schema, token signature, expiry, user identity and relevant permission claims. Rejected requests must not return access tokens. Local token verification occurs outside measured HTTP latency. User state, permissions and applicable audit events are checked after execution. Deliberately invalid credentials that are correctly rejected count as successful test operations; accepting invalid credentials is a critical security failure. Invalid tokens, unexpected rejection, timeouts and server errors are failures.
+
+\textbf{Global reconciliation.} After mixed workloads and other applicable tests, independent checks cover counts, referential integrity, business relationships, changes to existing rows, storage consistency, required audit events and absence of unexpectedly pending jobs, scans or temporary files. Global reconciliation reuses workload-specific checks. All committed writes are retained until verification has finished. Any confirmed integrity or security violation fails the test irrespective of latency or ordinary error thresholds.
+
+\textbf{Optional diagnostics.} The standard workload is conservative but does not deliberately model extreme misuse. A separate backlog covers targeted stress tests, starting with unusually large unpaginated collections. Other diagnostics may be selected when a measured limitation warrants investigation (for example maximum-size concurrent transfers or sustained overload). These are not additional mandatory configurations in the standard benchmark matrix.
+
+\clearpage
+\subsubsection{Reproducibility and dataset restoration}\label{sec:dataset-reproducibility}
+The methodology uses configurable independent random seeds for database generation, attachment generation, workload record and identity selection, inter-arrival jitter, mixed category selection, long-duration burst scheduling, and simulated AI provider latency and failures. The same seeds are reused for architecture comparisons. Identical seeds reproduce the intended workload, not necessarily execution order, transaction interleaving or timing on a concurrent system.
+
+Before each independent benchmark execution, the initial database and attachment storage state is restored, residual jobs, queues and temporary files are cleared, and applicable application caches are reset. The standard stabilization procedure follows. Restoration occurs after post-test correctness verification and outside measurement.
+
+The dataset manifest contains the following fields:
+\begin{itemize}
+\item Dataset identifier, growth stage, actual scaling factors, configuration, seeds and reference date.
+\item Generator version, initial per-table counts, realized cardinality distributions, and actual database and attachment storage sizes.
+\item Attachment identity-to-payload mapping, file sizes and SHA-256 hashes, and the applicable storage mode.
+\end{itemize}
+The manifest and request ledger provide the independent inputs to correctness verification and allow benchmark results to be traced to the exact dataset and intended workload.
+
+\subsubsection{Synthetic dataset generator requirements}\label{sec:dataset-generator}
+\begin{minipage}{\linewidth}
+\captionof{table}{Implementation requirements for the synthetic dataset generator.}\label{tab:generator-requirements}
+\small
+\begin{tabularx}{\linewidth}{>{\bfseries}l Y}
+\toprule
+Requirement & Design constraint\\
+\midrule
+Configurability & Stage, scaling factors, distributions, reference date and random seeds.\\
+Reproducibility & Equivalent data from identical configuration.\\
+Memory efficiency & Bounded memory use rather than retention of the complete dataset in memory.\\
+Generation efficiency & Bulk insertion and batched processing.\\
+Referential integrity & Valid database and application-level constraints.\\
+Modularity & Independent table or related-group generation respecting dependencies.\\
+Storage modes & Real and simulated permanent attachment storage.\\
+Progress & Generation progress, elapsed time and error reporting.\\
+Validation & Counts, statistical distributions and integrity checks after generation.\\
+Manifest & Automatic generation of the dataset manifest.\\
+Safety & Generation is restricted to an explicitly designated test database.\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+The generator bypasses the API and service layers for efficiency, using the same SQLAlchemy models as the application and preserving applicable application-level constraints. The implementation and the empirical validation of these assumptions form a subsequent development activity.
+
+\clearpage
+\subsubsection{Methodological limitations}\label{sec:method-limitations}
+Table~\ref{tab:method-limitations} summarizes the principal limitations of the experimental design. These delimit the interpretation of results rather than alter the acceptance criteria.
+
+\begin{minipage}{\linewidth}
+\captionof{table}{Summary of methodological limitations and implications for interpretation.}\label{tab:method-limitations}
+\small
+\begin{tabularx}{\linewidth}{>{\bfseries}p{0.25\linewidth} Y}
+\toprule
+Limitation & Implication for interpretation\\
+\midrule
+Hypothetical demand and data & Workforce, traffic mix, retention, cardinalities and file sizes are modelling assumptions, not measurements of a TIC organization's operations.\\
+Simplified synthetic history & Fixed client and site populations, synthetic content and simplified dates do not reproduce all real correlations, growth patterns or data skew.\\
+Preliminary storage estimates & Small row-size samples and an approximate overhead multiplier do not establish actual physical database size.\\
+Reduced multinational database & The largest integrated dataset represents only a fraction of the full retained database. Size trends do not prove full-scale performance.\\
+Historical audit omission & Integrated multinational tests retain normal new audit writes but do not reproduce historical audit-table and index sizes or their resource effects.\\
+Reduced attachment volume & Real storage runs cover only the volumes exercised; simulated permanent storage cannot establish full storage I/O, durability or file-count scalability.\\
+Reused synthetic payloads & Repeated base content may affect caching, deduplication and scanning costs; synthetic vectors do not establish semantic retrieval quality.\\
+Simulated AI provider & Calibration is limited; simulated provider behaviour cannot establish live-provider throughput, cost or reliability.\\
+Shared experimental host & Load generation, verification and backend services compete for resources; local networking does not reproduce geographically distributed clients.\\
+Finite samples and durations & Sparse requests and correlated failures limit statistical confidence; finite runs cannot prove indefinite sustained capacity.\\
+Mixed read verification & Response checks and final integrity checks do not establish exact historical read results under concurrent writes.\\
+Concurrent update verification & Final-state checks and audit events do not prove every intermediate state or reliably establish commit order.\\
+Seeded workload & Reproducible intended submissions do not imply identical concurrent execution or transaction ordering.\\
+Selected failure scenarios & Isolated, finite fault experiments do not establish resilience to all combinations or durations of failures.\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
 
 % Subsequent methodology subsections will be added after the experimental design is agreed.
 
