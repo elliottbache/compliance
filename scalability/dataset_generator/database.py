@@ -11,6 +11,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import (
     Connection,
     Integer,
+    Select,
     Table,
     create_engine,
     func,
@@ -133,6 +134,11 @@ class BenchmarkDatabase:
         with self._connection.begin():
             self._connection.execute(insert(table), rows)
         return len(rows)
+
+    def fetch_rows(self, statement: Select[Any]) -> list[tuple[Any, ...]]:
+        """Read a bounded prerequisite result in its own transaction."""
+        with self._connection.begin():
+            return [tuple(row) for row in self._connection.execute(statement)]
 
     def synchronize_sequence(self, table: Table) -> None:
         """Set the owned integer-PK sequence to the largest persisted ID.
