@@ -8,7 +8,17 @@ from typing import Any
 
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from sqlalchemy import Connection, Table, create_engine, insert, inspect, select, text
+from sqlalchemy import (
+    Connection,
+    Integer,
+    Table,
+    create_engine,
+    func,
+    insert,
+    inspect,
+    select,
+    text,
+)
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
 from sqlalchemy.pool import NullPool
@@ -123,6 +133,51 @@ class BenchmarkDatabase:
         with self._connection.begin():
             self._connection.execute(insert(table), rows)
         return len(rows)
+
+    def synchronize_sequence(self, table: Table) -> None:
+        """Set the owned integer-PK sequence to the largest persisted ID.
+
+        Only call after successful insertion, with exclusive database access.
+        An empty table is left unchanged. PostgreSQL sequence changes are
+        not rolled back with ordinary transactions.
+        """
+        if table not in self._tables:
+            raise BenchmarkDatabaseError(
+                f"Table not selected for generation: {table.fullname}"
+            )
+        keys = list(table.primary_key.columns)
+        if len(keys) != 1 or not isinstance(keys[0].type, Integer):
+            raise BenchmarkDatabaseError(
+                "Sequence synchronization requires a single integer primary key"
+            )
+        key = keys[0]
+        # pg_get_serial_sequence expects a relation name, with any case-sensitive
+        # identifiers quoted, and the column name as separate arguments.
+        preparer = self._connection.dialect.identifier_preparer
+        qualified_name = (
+            f'{preparer.quote_identifier("public")}.'
+            f"{preparer.quote_identifier(table.name)}"
+        )
+        with self._connection.begin():
+            maximum = self._connection.execute(select(func.max(key))).scalar_one()
+            if maximum is None:
+                return
+            if maximum < 1:
+                raise BenchmarkDatabaseError(
+                    "Expected positive generated integer identifiers"
+                )
+            sequence = self._connection.execute(
+                text("SELECT pg_get_serial_sequence(:table_name, :column_name)"),
+                {"table_name": qualified_name, "column_name": key.name},
+            ).scalar_one()
+            if sequence is None:
+                raise BenchmarkDatabaseError(
+                    f"No owned sequence for {table.fullname}.{key.name}"
+                )
+            self._connection.execute(
+                text("SELECT setval(CAST(:sequence_name AS regclass), :maximum, true)"),
+                {"sequence_name": sequence, "maximum": maximum},
+            ).scalar_one()
 
 
 @contextmanager
