@@ -70,7 +70,7 @@ An independent scalability extension of the original professional Compliance app
 
 The first phase targets self-managed infrastructure, followed by a planned AWS deployment and scaling study.
 
-**Current status:** Workload modelling, scalability, resilience and high-availability requirements, baseline architecture, incremental scaling methodology, workload specifications and synthetic dataset design (including independent correctness verification) defined. Benchmarking and observability tool design, generator implementation, baseline measurements and architectural improvements are pending. The figures below are design targets, not measured production traffic or achieved performance results.
+**Current status:** Workload modelling, scalability, resilience and high-availability requirements, baseline architecture, incremental scaling methodology, workload specifications, synthetic dataset design, independent correctness verification and initial benchmarking/observability tools defined. Implementation, baseline measurements and architectural improvements are pending. The figures below are design targets, not measured production traffic or achieved performance results.
 
 ### Workload and Data Volume
 
@@ -115,7 +115,7 @@ Retained-data volumes scale proportionally with workforce, assuming seven years 
 | AI request acceptance | 100 ms | 300 ms | 300 ms | 900 ms |
 | AI analysis completion | 60 s | 5 min | 5 min | 12 min |
 
-Steady targets apply to sustained and extended peak loads. Each operation category is evaluated separately, including categories with identical latency targets. Success-rate targets are 99.99% per non-AI category and 99.9% for completed AI analyses, including during bursts. Normal API responsiveness and non-AI outstanding work must recover within 60 seconds after a burst; the AI backlog must return to pre-burst levels within 20 minutes.
+Steady targets apply to sustained and extended peak loads. Each operation category is evaluated separately, including categories with identical latency targets. Success-rate targets are 99.99% per non-AI category and 99.9% for completed AI analyses, including during bursts. Normal API and AI acceptance responsiveness must recover within 60 seconds after a burst; the AI backlog must return to pre-burst levels within 20 minutes.
 
 ### Resilience and High Availability
 
@@ -144,7 +144,7 @@ Seven isolated failures will be tested under sustained traffic at the large and 
 - **Error handling:** Normal error-rate targets exclude only permitted interruptions for affected operations. Fault-induced failed requests must return a controlled error within one second.
 - **Data integrity and security:** Data integrity and authorization requirements apply throughout.
 - **Manual intervention:** Manual application recovery is allowed at the large stage except for AI provider failures, and is not allowed at the multinational stage.
-- **Resource consumption:** Normal quantitative resource-growth limits are suspended during failures, but resource use and outstanding work are monitored.
+- **Resource consumption:** Long-duration quantitative resource-growth limits are suspended during failures, but resource use and outstanding work are monitored.
 
 **Deferred processing requirements**
 
@@ -159,17 +159,24 @@ The documented baseline uses FastAPI, SQLAlchemy, PostgreSQL/pgvector, React/Vit
 
 ### Common Testing Methodology
 
-Short-duration tests support rapid engineering iterations. Long-duration tests assess sustained behaviour, infrequent failures and correctness at major milestones and stage completion (mixed workloads at stage completion only). Failure injection tests assess resilience and high availability separately from normal-operation reliability.
+The study distinguishes iterative engineering tests from formal end-of-stage validation.
+
+| Aspect | Iterative scaling | End-of-stage validation |
+| --- | --- | --- |
+| Workload | Seven individual categories | Integrated mixed workload |
+| Demand | Sustained, extended peak, burst | Sustained with repeated short bursts; separate failure injection where applicable |
+| Execution | Investigate limitations and repeat relevant tests after changes | Once individual workload requirements are satisfied |
+| Verification | Basic response checks and relevant operation verification | Comprehensive applicable checks and global reconciliation |
 
 **General principles**
 
-- **Representative, reproducible demand:** Open-loop request submission is independent of response times. For a stream of rate `r` requests/s, intervals are uniformly jittered between `0.5/r` and `1.5/r` seconds. Individual categories use their business-stage target rates, even when sparse; artificially increasing rare-operation rates would distort resource demand. Seeded attachment sizes follow the full synthetic size distribution independently of arrival intervals. Separate fixed-size attachment tests are not part of the standard suite; size-specific latency evidence may be limited.
-- **Measurement:** The benchmark records actual request submission rate, completed throughput, per-category p50/p95 latency, errors and outstanding work. AI acceptance and completion are measured separately. Requests belong to their submission phase, even when completed later. Final percentiles use all applicable observations, not averages of rolling percentiles.
-- **Reproducibility and correctness:** The study records configurations, initial state, seeds, dataset sizes and experimental limitations. Integrity or authorization violations fail a test regardless of performance. Sparse observations may limit confidence, but significant cross-category interference should be visible in mixed tests and higher-rate stages.
+- **Representative demand:** Open-loop submission is independent of response times. For rate `r` requests/s, intervals are uniformly jittered between `0.5/r` and `1.5/r` seconds. Individual categories use prescribed stage rates, even when sparse. Attachment sizes are sampled independently of arrival intervals.
+- **Measurement:** Actual submission rate, completed throughput, per-category p50/p95 latency, errors and data volumes are recorded. Acceptance and completion latency are distinguished when required. Requests belong to their submission phase, even when completed later. Phase percentiles use all applicable observations. Sparse results or generator limitations may make a test inconclusive.
+- **Controlled comparisons:** Workload, dataset and environment are comparable across before/after tests. Rates and dataset sizes may also be varied independently to isolate limitations. Reproducibility and correctness procedures are described below.
 
-**Short-duration tests**
+**Short-duration iterative tests**
 
-Seven individual request categories plus the mixed workload, each under three demand profiles, give 24 workload configurations per business stage (72 overall). Repetitions are additional executions, not new configurations.
+Seven individual categories under three profiles give 21 configurations per stage (63 overall), not a fixed number of executions. Testing progresses from sustained to extended peak to burst. Relevant tests are repeated after improvements; a clear failure can end a test early.
 
 | Profile | Demand | Measurement after stabilization |
 | --- | ---: | --- |
@@ -177,22 +184,26 @@ Seven individual request categories plus the mixed workload, each under three de
 | Extended peak | 2× | Sustained reference, 10 min peak, then recovery |
 | Short burst | 5× | Sustained reference, 60 s burst, then recovery |
 
-- **Stabilization:** The benchmark assesses p50/p95 fluctuation (maximum 5%), memory growth (maximum 1 MB per 5 min per service using linear regression), and queue and connection-pool growth. Rolling latency percentiles use 5-second windows sampled every 3 seconds, when enough observations are available. Stabilization windows are 5 min for standard operations and AI acceptance and 10 min for AI completion, with a timeout of twice the applicable window.
-- **Recovery:** Sustained demand continues after a peak or burst. The benchmark records when p50/p95 return within ±5% of the pre-event reference (and meet normal latency targets) and when ten consecutive qualifying observations confirm recovery. Burst deadlines remain those specified above; peak recovery is reported separately. Final draining stops new requests and lets outstanding work settle for reconciliation.
+- **Stabilization:** Prescribed submission rate and corresponding throughput are achieved, with no persistent upward trend in latency or memory. The observation period is 5 min (10 min for AI completion), with a timeout of twice the applicable period. The same criteria apply to formal validation.
+- **Recovery:** Sustained demand continues after a peak or burst. Normal latency, throughput and error requirements establish recovery; the pre-event latency need not be reproduced. Burst deadlines remain 60 s for normal API and AI acceptance responsiveness and 20 min for the AI backlog to return to normal. Sparse observations may make a deadline inconclusive. Peak recovery has no separate deadline. Final draining stops new requests and lets accepted work settle for reconciliation.
 
-**Long-duration tests**
+**Long-duration end-of-stage tests**
 
-Five workloads are evaluated: mixed workload, AI analysis, related-data retrieval, attachment uploads and record updates. Each uses sustained demand with repeated 60-second bursts at 5× the sustained rate. A separate sustained-only suite is not planned; such tests can be used for diagnostics if needed.
+One mixed workload per stage runs under sustained demand with repeated 60-second bursts at 5× the sustained rate. Individual endurance runs, separate short mixed tests (including the 10 min mixed extended peak), sustained overload and unusually large queries or transfers are optional diagnostics.
 
-- **Duration:** 1–8 h of measurement per workload, excluding initial stabilization. Non-AI tests target 30,000 submitted requests at the sustained rate; AI-only tests run for 1 h. Under an independent-outcomes model, 29,956 evaluated requests with zero failures are required to support 99.99% reliability at one-sided 95% confidence; rounding gives the 30,000-request planning target.
-- **Burst scheduling:** A mandatory burst starts 10 min after stabilization. Additional bursts are initiated with probability 1/240 per eligible minute, based on an assumed average of two extra bursts per eight eligible hours. Bursts may interrupt recovery, but may not overlap another burst. Interrupted recoveries and any already-observed failures are recorded separately.
-- **Endurance:** The benchmark compares early and late steady-period latency (maximum 5% increase), and monitors memory growth (maximum 1 MB/h per service using regression), queues, connection pools and burst recovery. Burst and recovery intervals are excluded from steady drift measurements but not reliability counts.
-- **Reliability:** Both short- and long-duration tests evaluate non-AI categories separately. Fewer than 30,000 evaluated outcomes permit up to two unexpected failures as preliminary screening; at or above 30,000 outcomes the observed error rate must not exceed 0.01%. All failures are investigated; sample counts, observed rates and statistical limitations are reported. Observed acceptance does not itself demonstrate the reliability target at 95% confidence. Simulated AI outcomes cannot establish real-provider reliability.
-- **Data integrity:** Response checks during testing are followed by comparison of the final persisted state with an independent ledger of intended changes and observed outcomes after draining. Verification covers record counts, uniqueness, relationships, intended updates, authorization, attachment metadata and SHA-256 hashes, including reconciliation of timed-out operations. Expensive post-test checks are outside the timed measurement interval.
+| Planned measurement | Medium | Large | Multinational |
+| --- | ---: | ---: | ---: |
+| Mixed workload | 8 h | 1 h 7 min | 1 h |
+
+- **Duration:** 1–8 h, targeting 30,000 total mixed submissions at the sustained rate, excluding stabilization and draining. This is not a per-category sample target. Under an independent-outcomes model, 29,956 evaluated outcomes with zero failures per category support a 99.99% lower reliability bound at one-sided 95% confidence.
+- **Bursts:** The mandatory first burst starts 10 min after stabilization; subsequent bursts begin with probability 1/240 per eligible minute. Recovery may be interrupted, but bursts do not overlap. Interrupted recoveries and already missed deadlines are recorded; final recovery is assessed normally.
+- **Endurance:** Compare first and final 10 min of steady-period p50/p95 latency (maximum 5% increase, with absolute targets still applicable). Persistent memory growth is limited to 1 MB/h per service, estimated by regression over the final 10 min of steady measurement (21 samples at 30 s intervals). Burst and recovery intervals are excluded from drift/growth assessment but not reliability counts.
+- **Reliability:** Each non-AI category is assessed separately in short and long tests. Fewer than 30,000 evaluated outcomes permit up to two unexpected failures as preliminary screening; at or above 30,000, the observed error rate must not exceed 0.01%. All failures are investigated. Sample counts, observed rates and one-sided confidence bounds accompany formal results; sparse samples or correlated errors limit inference. Simulated AI outcomes cannot establish real-provider reliability.
+- **Integrity:** Comprehensive applicable state and file verification follows draining, outside the measurement period.
 
 **Failure injection tests**
 
-At the large and multinational stages, each of the seven faults is introduced separately under the sustained mixed workload. Measurements cover pre-failure behaviour, service interruption, degraded performance, fault isolation and recovery after component restoration. Evaluation uses the scenario-specific limits above, records any manual application recovery separately from fault removal, and reconciles accepted work and persisted data. Deliberate failure results are kept separate from normal-operation reliability measurements.
+At the large and multinational stages, each of the seven faults is introduced separately under sustained mixed demand. Measurements cover pre-failure behaviour, interruption, degraded performance, isolation and recovery. Evaluation uses the scenario-specific limits above, records manual recovery separately from fault removal, and reconciles accepted work and persisted data. Deliberate failure results are separate from normal-operation reliability.
 
 ### Workload Specifications
 
@@ -242,60 +253,34 @@ These preliminary estimates use measured mean row sizes from a small sample and 
 
 ### Correctness and Reproducibility
 
-Every request undergoes lightweight response checks. Independent SQL and storage verification uses an initial-state snapshot or dataset manifest and a load-generator ledger, not the application service queries under test. Post-test checks run after outstanding work drains and before restoration.
+Every request undergoes lightweight response checks. Iterative tests investigate unexpected errors and apply the relevant detailed checks below; end-of-stage tests apply all applicable checks and global reconciliation. Independent SQL and storage verification uses the dataset manifest or initial snapshot and a load-generator ledger, not the application service queries under test. Expensive post-test checks run after accepted work drains and before restoration.
 
 | Workload | Verification |
 | --- | --- |
-| List and related-data reads | Schema, uniqueness, filters, ordering, archive/authorization and relationship checks; exact expected responses in individual read-only tests. Mixed tests omit exact historical comparisons because concurrent writes change data and offsets. |
+| List and related-data reads | Schema, uniqueness, filters, ordering, archive/authorization and relationship checks; exact expected responses in relevant individual read-only tests. Mixed tests omit exact historical comparisons because concurrent writes change data and offsets. |
 | Writes | Committed records, values, counts, business relationships, applicable audit events and absence of partial or duplicate changes. Final field values account for overlapping updates and ambiguous timeouts; multi-field changes must be consistent with complete operations. |
-| Uploads and downloads | Metadata, associations, scan results, expected SHA-256 hashes of all downloads and cleanup. Real storage additionally verifies persisted bytes and absence of orphan files or metadata. |
+| Uploads and downloads | Metadata, associations, scan results, expected SHA-256 hashes of downloads when attachment verification applies (including all end-of-stage downloads) and cleanup. Real storage additionally verifies persisted bytes and absence of orphan files or metadata. |
 | AI and authentication | Accepted jobs and final outcomes, site associations, schemas, provider failure handling, expected login outcomes and independent JWT verification. |
-| Global integrity | Reconcile database and storage state, counts, relationships, audits and outstanding work. Confirmed security or integrity violations automatically fail the test. |
+| Global integrity | At stage completion, reuse workload-specific checks to reconcile database and storage state, counts, relationships, audits and unfinished work. Confirmed security or integrity violations automatically fail the test. |
 
 Independent seeds control database and file generation, record and user selection, arrival jitter, mixed category selection, burst scheduling and provider simulation. The manifest identifies configuration, generator version, seeds, reference date, actual sizes, counts, distributions and payload hashes. Initial database and storage state are restored, residual work cleared and applicable caches reset before stabilization for each independent run. The generator is designed for bounded memory, batched inserts, modular generation, validation and progress reporting; it bypasses API and service layers using the application's SQLAlchemy models and operates only on a designated test database.
 
 ### Benchmarking and Observability Tools
 
-The benchmarking infrastructure follows the same incremental engineering
-approach as the application. Initial measurements identify performance
-limitations and establish compliance with system requirements.
-Additional instrumentation, diagnostic procedures and automation are
-introduced when justified by observed engineering needs.
+Initial measurements establish whether the application meets its requirements. Additional instrumentation, diagnostics and automation are introduced when justified by observed limitations.
 
 | Function | Initial approach |
 | --- | --- |
-| Load generation | Locust with custom open-loop request scheduling, configurable demand profiles and reproducible workload selection. |
-| Application performance | Target and actual request rates, completed throughput, p50/p95 latency, error counts and rates, request and response sizes. |
-| PostgreSQL monitoring | Database size and active/total connections. |
-| Host and container monitoring | CPU, memory, disk space, disk read/write throughput and network throughput. |
-| Load-generator monitoring | Resource consumption and potential interference with the application. |
-| Logging | Existing application and component errors/warnings, complemented by timestamped benchmark events. |
-| Results storage | CSV or JSON files. |
-| Visualization | Locust graphs and Python-generated plots where useful. |
-| Benchmark execution | Manually initiated tests with configurable workloads and demand profiles. |
-| Correctness verification | Automated independent response, database and storage verification. |
+| Load generation | Locust with custom open-loop scheduling, configurable profiles and reproducible request selection. |
+| Application performance | Target/actual submission rate, completed throughput, p50/p95 latency, errors and request/response sizes. |
+| PostgreSQL | Database size and active/total connections. |
+| Host and containers | CPU, memory, disk space, disk read/write throughput and network throughput. |
+| Load generator | Resource consumption and potential interference with the application. |
+| Logging | Existing application/component warnings and errors; timestamped benchmark events. |
+| Results and visualization | CSV/JSON exports, Locust graphs and Python plots where useful. |
+| Execution and evaluation | Manually initiated tests, comparison to acceptance criteria, automated independent verification, manual fault injection where practical. |
 
-**Iterative scaling.** Individual workloads are evaluated under the
-prescribed demand profiles. When a performance limitation is identified,
-the investigation concentrates on the affected components. Relevant
-tests are repeated after each improvement, retaining the evidence
-necessary to justify engineering decisions and evaluate their
-effectiveness.
-
-**End-of-stage validation.** Once individual workloads satisfy their
-requirements, integrated testing evaluates cross-workload interference,
-longer-term resource consumption, reliability, recovery and data
-integrity. Failure injection tests are included where required by
-the organizational growth stage.
-
-**Measurement validity.** Actual request rates and load-generator
-resource consumption are monitored to identify benchmarking
-limitations. Expensive correctness verification takes place outside
-the measurement period. Successive architecture comparisons use
-comparable experimental conditions. Results are considered inconclusive
-when the prescribed workload cannot be reproduced or benchmarking
-overhead cannot be sufficiently distinguished from application
-limitations.
+Iterative tests retain evidence relevant to bottlenecks, decisions and improvements; end-of-stage tests retain the measurements needed to demonstrate compliance. Comparable experimental conditions, achieved submission rates and load-generator resource consumption support measurement validity. Results are inconclusive if a generator limitation prevents prescribed demand or benchmarking interference cannot be distinguished from application behaviour.
 
 ### Experimental Scope and Methodological Limitations
 
@@ -315,6 +300,8 @@ Initial experiments target a single Intel Core i5-1235U laptop (10 cores, 12 log
 | Shared host and local networking | Generator and services compete for resources; geographically distributed clients are not represented. |
 | Finite tests, sparse samples and isolated failures | Cannot prove indefinite capacity, rare-event reliability or resilience to all combinations of failures. |
 | Simplified mixed-read and final-state update verification | Transient inconsistencies or overwritten incorrect updates may escape detection. |
+| Targeted iterative verification | Unrelated regressions may not be discovered until stage completion; discarded intermediate states cannot be verified retrospectively. |
+| Mixed extended-peak coverage | Standard mixed tests do not establish simultaneous 10 min peak capacity; the profile remains an optional diagnostic. |
 | Seeded workloads | Intended submissions are reproducible, not exact concurrent execution or commit order. |
 
 Implementation, exact AI simulation parameters and empirical benchmark results remain pending. The full case study contains the detailed distributions, workload rules, verification coverage and limitations.
@@ -325,7 +312,6 @@ Implementation, exact AI simulation parameters and empirical benchmark results r
 - [Executive summary (PDF)](docs/scalability/executive_summary.pdf)
 
 The case study will be updated with baseline measurements, bottleneck analysis, architectural decisions, reproducible benchmarks, before/after results and production infrastructure estimates as the study progresses.
-
 
 
 ## Demo
