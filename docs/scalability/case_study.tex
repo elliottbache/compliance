@@ -32,12 +32,12 @@
 \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
 \newcommand{\source}[1]{\textsuperscript{\ref{#1}}}
 \begin{document}
-% Evolving case study. Requirements and common testing methodology through Section 2.7.
+% Evolving case study. Methodology and initial dataset-generator implementation.
 {\Huge\bfseries\color{teal} Backend Scalability Engineering}\par
 {\Large\color{muted} A FastAPI and PostgreSQL case study}\par
 \vspace{2pt}
 {\normalsize Elliott Bache \enspace | \enspace \href{https://github.com/elliottbache/compliance}{github.com/elliottbache/compliance}}\par
-{\small\color{muted} 8 December 2026 \enspace | \enspace Requirements and testing methodology, v0.11.0}\par
+{\small\color{muted} 8 December 2026 \enspace | \enspace Methodology and initial implementation, v0.12.0}\par
 \vspace{4pt}
 \section{Workload modelling and system requirements}
 \subsection{Context and scope}
@@ -855,7 +855,7 @@ Section~\ref{sec:synthetic-data} specifies filter combinations, entity and ident
 
 \clearpage
 \subsection{Synthetic dataset design}\label{sec:synthetic-data}
-The synthetic dataset represents the retained inspection history defined in Section~1, with controlled variation in relationship cardinalities, record contents and file sizes. The generator is independent of the benchmark driver. Initial datasets are restored between executions, and the same workload configuration is used when comparing successive implementations. The design below describes planned experiments, not generated volumes or observed performance.
+The synthetic dataset represents the retained inspection history defined in Section~1, with controlled variation in relationship cardinalities, record contents and file sizes. The generator is independent of the benchmark driver. Initial datasets are restored between executions, and the same workload configuration is used when comparing successive implementations. The design below specifies the experimental requirements; implementation progress is reported in Section~\ref{sec:generator-implementation}.
 
 \subsubsection{Dataset dimensions and physical capacity}\label{sec:dataset-dimensions}
 Table~\ref{tab:physical-counts} expands the original entity model to include supporting tables. Each inspector occupies one row in the users table. The user population comprises approximately 85\% of employees, including inspectors, reviewers, viewers and one administrator. The authentication traffic mix is independent of the population mix.
@@ -915,7 +915,7 @@ Logical attachment payload &3.465 TB&92.4 TB&2.31 PB\\
 \end{tabularx}
 \end{minipage}\par
 
-These approximate values serve as initial capacity-planning estimates. Actual database sizes are recorded in the dataset manifest. WAL, temporary data and maintenance space are tracked separately. The 150 GB experimental dataset limit and approximately 50 GB initial disk headroom remain as specified in Table~\ref{tab:environment} and its accompanying text.
+These approximate values serve as initial capacity-planning estimates. Actual database sizes are recorded in the dataset manifest once datasets are generated. WAL, temporary data and maintenance space are tracked separately. The 150 GB experimental dataset limit and approximately 50 GB initial disk headroom remain as specified in Table~\ref{tab:environment} and its accompanying text.
 
 \textbf{Experimental allocations.}
 \begin{itemize}
@@ -924,7 +924,7 @@ These approximate values serve as initial capacity-planning estimates. Actual da
 \item Multinational integrated tests: up to 100 GB is allocated to the database and 50 GB to attachment data. Historical audit events are omitted to preserve space for operational records and relationships; historical audit queries are outside the workload, and new audit events are generated normally. The estimated non-audit footprint implies a preliminary upper fraction of approximately 33\%, before growth allowance. Additional smaller datasets reveal how latency, throughput and resource consumption change with database size and help identify nonlinear behaviour.
 \end{itemize}
 
-The interpretation of reduced physical datasets and storage simulations follows Section~\ref{sec:method-limitations}.
+Each experimental dataset is specified by explicit entity counts rather than a global scaling factor. The counts are selected as engineering decisions within the capacity constraints. The interpretation of reduced physical datasets and storage simulations follows Section~\ref{sec:method-limitations}.
 
 \clearpage
 \subsubsection{Relationship cardinalities}\label{sec:dataset-cardinalities}
@@ -932,10 +932,10 @@ Relationship counts are deliberately heterogeneous. Variable cardinalities are m
 \[
 \Pr(X=k)=(k+1)p^2(1-p)^k,\qquad k=0,1,2,\ldots .
 \]
-The distribution is shifted by the minimum and normalized over the permitted range. The parameter $p$ is calibrated to the desired mean after truncation. Random sampling may produce totals that differ from the target counts; during dataset generation, sampled relationship counts are adjusted within their permitted ranges to match the aggregate targets in Table~\ref{tab:physical-counts} as closely as possible to the original distributions. The generator records realized means, ranges and quantiles.
+The distribution is shifted by the minimum and normalized over the permitted range. The target mean for each nonempty parent population is the configured child count divided by the parent count (the association count for finding--attachment links). Calibration targets this mean within the established bounds. Sampled counts are reconciled with the configured totals while preserving the distribution as closely as possible. Realized means, ranges and quantiles are recorded.
 
 \begin{minipage}{\linewidth}
-\captionof{table}{Synthetic relationship-cardinality assumptions.}\label{tab:cardinalities}
+\captionof{table}{Relationship bounds and mean cardinalities at full theoretical scale.}\label{tab:cardinalities}
 \begin{tabularx}{\linewidth}{Y r r r}
 \toprule
 \textbf{Relationship} &\textbf{Minimum}&\textbf{Mean}&\textbf{Maximum}\\
@@ -953,7 +953,7 @@ Embeddings per clause &1&1&1\\
 \end{tabularx}
 \end{minipage}\par
 
-Sites per client use a predominantly single-site population with a shifted negative binomial tail for multi-site clients, calibrated to the overall mean of 1.1. Certifications are assigned approximately uniformly across inspectors (462 per inspector over seven years at full target scale). Findings and attachments are generated independently conditional on certification. Links are subsequently constrained by the number of available distinct findings in the same certification; the mean link count is calibrated after applying this restriction. Each finding references a rule from the certification's regulation. Each certification references a regulation and a certifier selected from that regulation's assigned pool. The pool is a generator-side selection constraint, not a persisted business constraint. No artificial duplication of an association is used to meet a target count.
+Sites per client use a predominantly single-site population with a shifted negative binomial tail for multi-site clients, calibrated to the configured overall mean (1.1 at full theoretical scale). Certifications are assigned approximately uniformly across inspectors (462 per inspector over seven years at full target scale). Findings and attachments are generated independently conditional on certification. Links are subsequently constrained by the number of available distinct findings in the same certification; the mean link count is calibrated after applying this restriction. Each finding references a rule from the certification's regulation. Each certification references a regulation and a certifier selected from that regulation's assigned pool. The pool is a generator-side selection constraint, not a persisted business constraint. No artificial duplication of an association is used to meet a target count.
 
 \subsubsection{Temporal distribution and archive state}\label{sec:dataset-temporal}
 All timestamps are relative to a configurable fixed reference date. Clients and sites are assumed to exist at the beginning of the seven-year retention period; progressive organizational growth is not modelled. Certification dates are distributed uniformly across the period. Attachment timestamps respect their certification chronology. Certifications in the last two weeks are open; older certifications are closed. Findings belong to certifications from the corresponding period. Closed certifications have a synthetic result mix of 95\% Pass and 5\% Fail.
@@ -1021,7 +1021,7 @@ Certifications, findings and attachments from the oldest year are archived. The 
 \end{minipage}
 \par\smallskip
 \end{minipage}\par
-The illustrations use a 95\% single-site share and calibrate the remaining multi-site tail to an average of three sites, giving an overall mean of 1.1. The displayed probabilities are model calculations, not observed data. The generator checks the realized distributions and exact aggregate totals.
+The illustrations refer to the full theoretical target counts in Table~\ref{tab:physical-counts}. For sites per client, a 95\% single-site share and a multi-site tail averaging three sites give an overall mean of 1.1. The displayed probabilities are model calculations, not observed data. The generator checks the realized distributions and exact aggregate totals.
 
 \clearpage
 \subsubsection{Record contents}\label{sec:dataset-content}
@@ -1157,7 +1157,7 @@ Before each independent benchmark execution, the initial database and attachment
 
 The dataset manifest contains the following fields:
 \begin{itemize}
-\item Dataset identifier, growth stage, actual scaling factors, configuration, seeds and reference date.
+\item Dataset identifier, growth stage, explicit target entity counts, configuration, seeds and reference date.
 \item Generator version, initial per-table counts, realized cardinality distributions, and actual database and attachment storage sizes.
 \item Attachment identity-to-payload mapping, file sizes and SHA-256 hashes, and the applicable storage mode.
 \end{itemize}
@@ -1171,7 +1171,7 @@ The manifest and request ledger provide the independent inputs to correctness ve
 \toprule
 Requirement & Design constraint\\
 \midrule
-Configurability & Stage, scaling factors, distributions, reference date and random seeds.\\
+Configurability & Stage, explicit entity counts, reference date, seeds, insertion batch size, storage mode and limits, and output directory.\\
 Reproducibility & Equivalent data from identical configuration.\\
 Memory efficiency & Bounded memory use rather than retention of the complete dataset in memory.\\
 Generation efficiency & Bulk insertion and batched processing.\\
@@ -1186,7 +1186,9 @@ Safety & Generation is restricted to an explicitly designated test database.\\
 \end{tabularx}
 \end{minipage}\par
 
-The generator bypasses the API and service layers for efficiency, using the same SQLAlchemy models as the application and preserving applicable application-level constraints. The implementation and the empirical validation of these assumptions form a subsequent development activity.
+The generator is a purpose-built benchmarking tool rather than a general-purpose data generation framework. Distribution shape parameters, relationship bounds, temporal assumptions, archive proportions and attachment distributions are fixed by the methodology. Relationship means follow from the configured entity counts, as described in Section~\ref{sec:dataset-cardinalities}. This limits configuration complexity and validation effort without restricting the choice of experimental dataset composition.
+
+The generator bypasses the API and service layers for efficiency, using the same SQLAlchemy models as the application and preserving applicable application-level constraints. Section~\ref{sec:generator-implementation} distinguishes implemented functionality from remaining requirements.
 
 \clearpage
 \subsection{Benchmarking and observability tools}
@@ -1348,6 +1350,65 @@ Selected failure scenarios & Isolated, finite fault experiments do not establish
 \end{tabularx}
 \end{minipage}\par
 
+
+
+\clearpage
+\fancyhead[R]{\small\color{muted} Benchmarking infrastructure}
+\section{Benchmarking infrastructure implementation}
+\label{sec:benchmark-infrastructure-implementation}
+\subsection{Synthetic dataset generator}
+\label{sec:generator-implementation}
+The first implementation milestone establishes the generator's Python package, configuration and capacity-estimation capabilities. It does not yet include generation of database records or attachment payloads. The generator is independently versioned, initially as v0.1.0.
+
+\subsubsection{Package integration}
+The generator is implemented as a standalone Python command-line tool in the repository's root-level \texttt{scalability/dataset\_generator/} package, separate from the production backend. This isolates experimental dependencies, separates the system under evaluation from its evaluation tools, and avoids unnecessary changes to production packaging and deployment.
+
+The generator accesses application models through the backend's editable Python installation. Its dependencies are declared in a separate optional group in \texttt{pyproject.toml}. The command is executed from the repository root:
+\begin{quote}
+\small\ttfamily
+python -m scalability.dataset\_generator --config \textless configuration\_file\textgreater
+\end{quote}
+
+\subsubsection{Configuration and capacity estimation}
+YAML configuration files are validated using Pydantic. The configuration follows the explicit-count approach specified in Section~\ref{sec:dataset-generator} and additionally identifies the dataset. Development, medium, large and full theoretical multinational configurations are available. The multinational configuration represents the theoretical target, not a reduced dataset suitable for the initial experimental hardware.
+
+Initial configuration validation covers:
+\begin{itemize}
+\item Non-negative integer entity counts, required parent entities, aggregate relationship bounds and user/inspector population constraints.
+\item One RAG document per regulation, one embedding per clause and basic feasibility of finding--attachment associations.
+\item Valid seeds, storage modes and limits, and rejection of missing or unknown configuration fields.
+\end{itemize}
+Complete statistical and conditional relationship feasibility remains to be validated as the corresponding generators are implemented.
+
+The implemented estimator applies the row-size measurements and planning multiplier in Section~\ref{sec:dataset-dimensions}. Its outputs reproduce the physical database planning estimates in Table~\ref{tab:dataset-capacity}. Exceeding the estimated database allocation produces a warning; the tool does not automatically resize the dataset. The estimates remain unvalidated against physical synthetic datasets.
+
+\clearpage
+\subsubsection{Generation design and verification status}
+The following generation decisions have been approved but are not yet implemented:
+\begin{itemize}
+\item SQLAlchemy bulk insertion in bounded batches, with sequential execution initially.
+\item Modular generation ordered by entity dependencies.
+\item Independent random-number streams per entity group, derived from the master database and attachment seeds. This reduces the effect of changes in one generator on unrelated entities.
+\item Independently executable dataset validation and a JSON manifest, supplemented by separate files or reproducible mappings where necessary.
+\item No automatic recovery or resumable generation in the initial implementation.
+\end{itemize}
+
+\begin{minipage}{\linewidth}
+\captionof{table}{Implementation and verification status at the first dataset-generator checkpoint.}\label{tab:generator-checkpoint-01}
+\small
+\begin{tabularx}{\linewidth}{>{\bfseries}p{0.29\linewidth} Y r}
+\toprule
+Development step & Implemented functionality & Tests passed\\
+\midrule
+Package integration & Executable Python package and command-line interface. & 3\\
+Configuration and estimation & YAML loading, Pydantic validation, target relationship mean calculation, capacity estimation and four configuration files. & 43\\
+\midrule
+Total & Automated pytest suite in an isolated Python environment. & 46\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+The reported tests establish initial package and configuration functionality in the isolated environment. Integration with the developer's exact dependency environment and repository state has not yet been confirmed. No synthetic database rows or attachment payloads have been generated, and no generation performance, resource consumption or actual synthetic dataset sizes have been measured.
 
 \clearpage
 \section*{References}
