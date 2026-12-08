@@ -37,7 +37,7 @@
 {\Large\color{muted} A FastAPI and PostgreSQL case study}\par
 \vspace{2pt}
 {\normalsize Elliott Bache \enspace | \enspace \href{https://github.com/elliottbache/compliance}{github.com/elliottbache/compliance}}\par
-{\small\color{muted} 8 December 2026 \enspace | \enspace Methodology and initial implementation, v0.12.0}\par
+{\small\color{muted} 8 December 2026 \enspace | \enspace Methodology and initial implementation, v0.13.0}\par
 \vspace{4pt}
 \section{Workload modelling and system requirements}
 \subsection{Context and scope}
@@ -1181,14 +1181,14 @@ Storage modes & Real and simulated permanent attachment storage.\\
 Progress & Generation progress, elapsed time and error reporting.\\
 Validation & Counts, statistical distributions and integrity checks after generation.\\
 Manifest & Automatic generation of the dataset manifest.\\
-Safety & Generation is restricted to an explicitly designated test database.\\
+Safety & Generation is restricted to an isolated, explicitly designated benchmark database, using a least-privilege role and preflight checks.\\
 \bottomrule
 \end{tabularx}
 \end{minipage}\par
 
 The generator is a purpose-built benchmarking tool rather than a general-purpose data generation framework. Distribution shape parameters, relationship bounds, temporal assumptions, archive proportions and attachment distributions are fixed by the methodology. Relationship means follow from the configured entity counts, as described in Section~\ref{sec:dataset-cardinalities}. This limits configuration complexity and validation effort without restricting the choice of experimental dataset composition.
 
-The generator bypasses the API and service layers for efficiency, using the same SQLAlchemy models as the application and preserving applicable application-level constraints. Section~\ref{sec:generator-implementation} distinguishes implemented functionality from remaining requirements.
+The generator bypasses the API and service layers for efficiency, using the same SQLAlchemy models as the application and preserving applicable application-level constraints. Database provisioning, schema migration and destructive reset operations remain outside the generator's responsibilities. Generation requires exclusive access to the benchmark database, and incomplete datasets are not eligible for benchmarking. Section~\ref{sec:generator-implementation} describes the implementation and its verification status.
 
 \clearpage
 \subsection{Benchmarking and observability tools}
@@ -1358,7 +1358,7 @@ Selected failure scenarios & Isolated, finite fault experiments do not establish
 \label{sec:benchmark-infrastructure-implementation}
 \subsection{Synthetic dataset generator}
 \label{sec:generator-implementation}
-The first implementation milestone establishes the generator's Python package, configuration and capacity-estimation capabilities. It does not yet include generation of database records or attachment payloads. The generator is independently versioned, initially as v0.1.0.
+The initial implementation establishes the generator's Python package, configuration, capacity estimation and database interface. The generator is independently versioned, initially as v0.1.0. Entity and attachment payload generation remain pending.
 
 \subsubsection{Package integration}
 The generator is implemented as a standalone Python command-line tool in the repository's root-level \texttt{scalability/dataset\_generator/} package, separate from the production backend. This isolates experimental dependencies, separates the system under evaluation from its evaluation tools, and avoids unnecessary changes to production packaging and deployment.
@@ -1383,32 +1383,77 @@ Complete statistical and conditional relationship feasibility remains to be vali
 The implemented estimator applies the row-size measurements and planning multiplier in Section~\ref{sec:dataset-dimensions}. Its outputs reproduce the physical database planning estimates in Table~\ref{tab:dataset-capacity}. Exceeding the estimated database allocation produces a warning; the tool does not automatically resize the dataset. The estimates remain unvalidated against physical synthetic datasets.
 
 \clearpage
-\subsubsection{Generation design and verification status}
-The following generation decisions have been approved but are not yet implemented:
-\begin{itemize}
-\item SQLAlchemy bulk insertion in bounded batches, with sequential execution initially.
-\item Modular generation ordered by entity dependencies.
-\item Independent random-number streams per entity group, derived from the master database and attachment seeds. This reduces the effect of changes in one generator on unrelated entities.
-\item Independently executable dataset validation and a JSON manifest, supplemented by separate files or reproducible mappings where necessary.
-\item No automatic recovery or resumable generation in the initial implementation.
-\end{itemize}
+\subsubsection{Database isolation and connectivity}\label{sec:generator-database-isolation}
+The benchmark database uses a dedicated PostgreSQL container and persistent Docker volume rather than a separate database within the existing application instance. This isolates credentials, database storage and configuration while retaining a simple local setup. The PostgreSQL and pgvector image matches that of the baseline application.
 
 \begin{minipage}{\linewidth}
-\captionof{table}{Implementation and verification status at the first dataset-generator checkpoint.}\label{tab:generator-checkpoint-01}
+\captionof{table}{Local benchmark database configuration.}\label{tab:benchmark-db-config}
+\small
+\begin{tabularx}{\linewidth}{>{\bfseries}p{0.35\linewidth} Y}
+\toprule
+Parameter & Value\\
+\midrule
+PostgreSQL image & \texttt{pgvector/pgvector:0.8.6-pg16-bookworm}\\
+Container & \texttt{compliance-benchmark-postgres}\\
+Persistent volume & \texttt{compliance\_benchmark\_pgdata}\\
+Database & \texttt{compliance\_benchmark}\\
+Generator role & \texttt{compliance\_benchmark}\\
+Connection environment variable & \texttt{BENCHMARK\_DATABASE\_URL}\\
+Local connection address & \texttt{127.0.0.1:5433}\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+The generator creates its own SQLAlchemy engine independently of the application's connection settings. Separate administrator and generator roles are maintained. The generator role receives read, insert and sequence-management permissions, but is not granted permission to update or delete existing records, truncate tables or modify the schema. Fixed test-only passwords are used exclusively for this local synthetic-data environment and are not reused in production.
+
+The database schema is provisioned using the existing application Alembic migrations rather than SQLAlchemy's \texttt{metadata.create\_all()}. This preserves migration-defined tables, indexes, extensions and constraints. The generator does not automatically create, migrate, truncate or drop databases.
+
+\subsubsection{Preflight safety checks}\label{sec:generator-preflight}
+Before enabling writes, the database interface verifies:
+\begin{itemize}
+\item The dedicated connection URL, including driver, host, port, database name and role.
+\item The connected database's identity and benchmark designation, recorded as a PostgreSQL database comment.
+\item The absence of elevated privileges for the generator role.
+\item Agreement between applied Alembic revisions and the repository's migration heads.
+\item The existence and emptiness of the tables selected for generation.
+\end{itemize}
+Emptiness checks retrieve at most one record rather than count all rows. Only the selected tables must be empty, permitting modular generation against already populated prerequisites. These checks assume exclusive access during generation; they do not establish safe concurrent generation.
+
+\clearpage
+\subsubsection{Bulk insertion and transaction management}\label{sec:generator-insertion}
+The database interface is implemented in \texttt{scalability/dataset\_generator/database.py}. It provides connection validation, preflight checks, transactional bulk insertion and connection lifecycle management.
+
+Insertion uses SQLAlchemy Core with the existing ORM models' table definitions. Batches of dictionaries avoid individual ORM object construction and identity-map overhead. Bounded batches limit memory consumption and transaction size. The initial loading design is sequential, using one database connection without pooling, while existing database constraints and indexes remain enabled.
+
+Each batch executes in an independent transaction. Successful batches are committed immediately. A failed batch is rolled back and generation stops, leaving earlier committed batches persisted. Consequently, generation failures can leave incomplete datasets requiring manual cleanup. No automatic retries, resumable generation or destructive database reset are provided initially. This loading strategy prioritizes correctness, isolation and simplicity over maximum insertion throughput; PostgreSQL COPY and alternative loading mechanisms remain possible optimizations if measured generation performance warrants investigation.
+
+\subsubsection{Remaining generation design}\label{sec:generator-pending}
+The following decisions have been approved but are not yet implemented:
+\begin{itemize}
+\item Modular generation ordered by entity dependencies, using the database interface described above.
+\item Independent random-number streams per entity group, derived from the master database and attachment seeds. This reduces the effect of changes in one generator on unrelated entities.
+\item Independently executable dataset validation and a JSON manifest, supplemented by separate files or reproducible mappings where necessary.
+\end{itemize}
+The entity dependency and generation-order diagram remains deferred until the generator is complete, when it can reflect the actual implementation.
+
+\subsubsection{Implementation and verification status}\label{sec:generator-verification-status}
+\begin{minipage}{\linewidth}
+\captionof{table}{Cumulative dataset-generator implementation and verification status after Step 3.}\label{tab:generator-checkpoint-01}
 \small
 \begin{tabularx}{\linewidth}{>{\bfseries}p{0.29\linewidth} Y r}
 \toprule
 Development step & Implemented functionality & Tests passed\\
 \midrule
 Package integration & Executable Python package and command-line interface. & 3\\
-Configuration and estimation & YAML loading, Pydantic validation, target relationship mean calculation, capacity estimation and four configuration files. & 43\\
+Configuration and estimation & YAML loading, Pydantic validation, target relationship means, capacity estimation and four configuration files. & 43\\
+Database interface & Connection validation, database identity and privilege checks, migration and table checks, transaction handling and resource cleanup. & 33\\
 \midrule
-Total & Automated pytest suite in an isolated Python environment. & 46\\
+Total & Reported automated pytest results in an isolated Python environment. & 79\\
 \bottomrule
 \end{tabularx}
 \end{minipage}\par
 
-The reported tests establish initial package and configuration functionality in the isolated environment. Integration with the developer's exact dependency environment and repository state has not yet been confirmed. No synthetic database rows or attachment payloads have been generated, and no generation performance, resource consumption or actual synthetic dataset sizes have been measured.
+The Step 3 transaction tests use SQLite; PostgreSQL-specific safety checks use mocks. These tests establish initial interface behaviour under the tested conditions, not live PostgreSQL integration. Successful application migration execution and live PostgreSQL integration have not yet been confirmed, nor has integration with the developer's exact dependency environment and repository state. No synthetic database rows or attachment payloads have been generated, and no generation performance, resource consumption or actual synthetic dataset sizes have been measured.
 
 \clearpage
 \section*{References}
