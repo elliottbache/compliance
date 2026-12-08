@@ -84,6 +84,7 @@ fixable = ["I", "E","UP","SIM","PERF","RUF"]
 
 [tool.ruff.lint.per-file-ignores]
 "backend/tests/**" = ["S101"]
+"scalability/tests/**" = ["S101"]
 
 [tool.ruff.format]
 quote-style = "double"
