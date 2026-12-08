@@ -1300,6 +1300,400 @@ Selected failure scenarios & Isolated, finite fault experiments do not establish
 \end{tabularx}
 \end{minipage}\par
 
+
+\clearpage
+\subsection{Benchmarking and observability tools}
+\label{sec:benchmarking-tools}
+
+The benchmarking infrastructure follows the same incremental
+engineering approach as the application itself. Initial
+instrumentation concentrates on measurements required to identify
+performance limitations and evaluate compliance with the system
+requirements. Additional instrumentation, diagnostic procedures,
+monitoring infrastructure and automation are introduced during
+the scaling process when their benefits justify the associated
+development effort and complexity.
+
+The methodology distinguishes between two complementary
+engineering activities:
+
+\begin{itemize}
+\item \textbf{Iterative scaling.} Individual workloads are
+evaluated at the prescribed sustained, extended-peak and burst
+request rates. When a performance limitation is identified,
+the investigation concentrates on the affected components.
+Relevant tests are repeated after each modification to evaluate
+its effectiveness and detect regressions.
+
+\item \textbf{End-of-stage validation.} Once the individual
+workloads satisfy their requirements, integrated tests evaluate
+the resulting architecture under representative mixed demand.
+These tests assess cross-workload interference, longer-term
+resource consumption, reliability, recovery and data integrity.
+Failure injection tests are included where required by the
+organizational growth stage.
+\end{itemize}
+
+This distinction limits unnecessary testing and instrumentation
+during development while retaining comprehensive verification
+at significant engineering milestones.
+
+
+\subsubsection{Load generation}
+\label{sec:load-generation}
+
+Load generation uses
+\href{https://locust.io/}{Locust}, a Python-based load-testing
+framework. Its programmable workload definitions facilitate
+the implementation of the request selection, payload generation
+and correctness verification procedures defined in
+Sections~\ref{sec:workloads} and~\ref{sec:synthetic-data}.
+
+Custom request scheduling implements the open-loop demand model
+defined in Section~\ref{sec:test-principles}. Request submissions
+are scheduled independently of previous request completion,
+preventing a reduction in generated demand when application
+response times increase.
+
+The load generator supports the following capabilities:
+
+\begin{itemize}
+\item Configurable workload categories, request rates and
+demand profiles.
+\item Reproducible request scheduling, record selection and
+payload selection.
+\item Individual and mixed workload execution.
+\item Recording of request outcomes and performance measurements.
+\item Independent response and data-integrity verification.
+\item Identification of benchmark phases and demand transitions.
+\end{itemize}
+
+The same load generator supports iterative scaling and
+end-of-stage validation. Individual workloads are tested
+progressively under the prescribed demand profiles, with
+repetition of the relevant tests following engineering
+modifications. Integrated validation begins once the individual
+workloads satisfy their applicable requirements.
+
+The implementation and configuration of the load generator
+are evaluated against its ability to reproduce the prescribed
+request rates without becoming a significant limitation of
+the experiment.
+
+
+\subsubsection{Application performance metrics}
+\label{sec:application-metrics}
+
+Application performance is evaluated primarily through external
+measurements collected by the load generator. These measurements
+remain largely independent of the application's internal
+architecture, allowing consistent comparisons between successive
+implementations.
+
+Table~\ref{tab:application-metrics} summarizes the initial
+application-level measurements.
+
+\begin{minipage}{\linewidth}
+\captionof{table}{Initial application-level performance metrics.}
+\label{tab:application-metrics}
+\small
+\begin{tabularx}{\linewidth}{>{\bfseries}p{0.35\linewidth} Y}
+\toprule
+Metric & Purpose\\
+\midrule
+Target and actual request submission rates &
+Verification of workload generation accuracy.\\
+
+Completed requests per second &
+Evaluation of achieved throughput.\\
+
+Latency ($p_{50}$ and $p_{95}$) &
+Evaluation of application responsiveness against the
+specified requirements.\\
+
+Error counts and rates &
+Evaluation of operational reliability.\\
+
+Request and response sizes &
+Evaluation of transferred data volumes.\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+Measurements are classified by workload category and benchmark
+phase, with endpoint-level detail available where useful for
+investigation.
+
+Latency measurements distinguish request acceptance from
+operation completion wherever these represent separate
+performance requirements.
+
+Measurements specifically required by the applicable acceptance
+criteria are included in formal validation.
+
+
+\subsubsection{PostgreSQL monitoring}
+\label{sec:postgresql-monitoring}
+
+Initial database monitoring is limited to the following
+measurements, obtained through PostgreSQL's native monitoring
+capabilities:
+
+\begin{itemize}
+\item \textbf{Database size.} Physical database storage
+consumption and its evolution during testing.
+
+\item \textbf{Database connections.} Active and total
+connections relative to the configured connection limit.
+\end{itemize}
+
+These measurements provide basic visibility into database
+capacity and connection usage without requiring extensive
+instrumentation.
+
+
+\subsubsection{Host and container resource monitoring}
+\label{sec:resource-monitoring}
+
+Resource monitoring complements application-level measurements
+by identifying potential resource limitations and evaluating
+resource consumption over time.
+
+Measurements are collected at host and individual container
+levels where applicable, allowing resource consumption to be
+attributed to the relevant components.
+
+Table~\ref{tab:resource-monitoring} summarizes the initial
+monitoring scope.
+
+\begin{minipage}{\linewidth}
+\captionof{table}{Initial host, container and load-generator
+resource monitoring.}
+\label{tab:resource-monitoring}
+\small
+\begin{tabularx}{\linewidth}{>{\bfseries}p{0.35\linewidth} Y}
+\toprule
+Monitoring category & Purpose\\
+\midrule
+CPU utilization &
+Identification of processing saturation.\\
+
+Memory utilization &
+Identification of memory saturation and persistent
+resource growth.\\
+
+Disk space utilization &
+Evaluation of available storage capacity and consumption.\\
+
+Disk read/write throughput &
+Identification of potential storage throughput limitations.\\
+
+Network throughput &
+Identification of potential data-transfer limitations.\\
+
+Load-generator resource consumption &
+Assessment of the resources consumed by the benchmarking
+infrastructure and its potential interference with the
+application.\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+Load-generator resource consumption is monitored separately
+from backend resource consumption where possible, particularly
+in the initial experimental environment in which both share
+the same physical host.
+
+
+\subsubsection{Logging and distributed tracing}
+\label{sec:logging-tracing}
+
+The initial benchmarking methodology relies on existing
+application and component logging capabilities, complemented
+by records of significant benchmark events.
+
+The initial logging scope comprises:
+
+\begin{itemize}
+\item \textbf{Application errors and warnings.}
+Information supporting the investigation of failed requests
+and unexpected application behaviour.
+
+\item \textbf{Component errors and warnings.}
+Information supporting the identification of failures in
+PostgreSQL and other supporting services.
+
+\item \textbf{Benchmark events.}
+Timestamps identifying measurement phases, demand transitions,
+failure injection and recovery periods.
+\end{itemize}
+
+The load generator's independent request ledger and the
+application's existing audit trail provide complementary
+information for correctness and data-integrity verification.
+
+
+\subsubsection{Metrics collection, storage and visualization}
+\label{sec:metrics-collection}
+
+The initial monitoring infrastructure uses existing tools
+and lightweight data collection mechanisms. This minimizes
+development effort and additional infrastructure requirements
+while providing sufficient evidence for engineering decisions.
+
+Table~\ref{tab:monitoring-tools} summarizes the initial
+approach.
+
+\begin{minipage}{\linewidth}
+\captionof{table}{Initial measurement, storage and
+visualization tools.}
+\label{tab:monitoring-tools}
+\small
+\begin{tabularx}{\linewidth}{>{\bfseries}p{0.40\linewidth} Y}
+\toprule
+Function & Initial approach\\
+\midrule
+Application performance measurements &
+Locust.\\
+
+Host and container monitoring &
+Native operating-system and Docker monitoring tools.\\
+
+Database monitoring &
+Native PostgreSQL statistics.\\
+
+Logging &
+Existing application and component logs.\\
+
+Results storage &
+CSV or JSON files.\\
+
+Visualization &
+Locust's existing visualization capabilities and
+Python-generated plots where useful.\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+During iterative scaling, retained measurements concentrate
+on the evidence required to characterize performance
+limitations, justify engineering decisions and evaluate
+the resulting improvements.
+
+End-of-stage validation retains the measurements required
+to demonstrate compliance with the applicable acceptance
+criteria.
+
+Measurements used for combined analysis include timestamps
+that allow correlation with significant benchmark events
+and changes in demand.
+
+
+\subsubsection{Benchmark execution and evaluation}
+\label{sec:benchmark-execution}
+
+Benchmark execution follows an iterative engineering process.
+Tests are selected according to the workload being evaluated
+and the performance requirements of the current growth stage.
+
+When a test identifies a limitation, the subsequent
+investigation concentrates on the affected workload and
+components. Relevant tests are repeated after each engineering
+modification, rather than systematically executing the complete
+benchmark suite.
+
+Table~\ref{tab:benchmark-execution} summarizes the initial
+execution and evaluation approach.
+
+\begin{minipage}{\linewidth}
+\captionof{table}{Initial benchmark execution and evaluation
+procedures.}
+\label{tab:benchmark-execution}
+\small
+\begin{tabularx}{\linewidth}{>{\bfseries}p{0.40\linewidth} Y}
+\toprule
+Activity & Initial approach\\
+\midrule
+Dataset selection and restoration &
+Dataset generation and restoration scripts.\\
+
+Workload and demand profile selection &
+Configurable load-generator parameters.\\
+
+Benchmark execution &
+Manually initiated test runs.\\
+
+Performance evaluation &
+Comparison against the predefined acceptance criteria.\\
+
+Correctness verification &
+Automated verification procedures defined in
+Section~\ref{sec:dataset-verification}.\\
+
+Failure injection &
+Manually controlled procedures where practical.\\
+
+Results comparison &
+Exported measurements and Python analysis scripts
+where necessary.\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+End-of-stage validation follows the applicable testing
+methodology once individual workloads satisfy their
+requirements. The resulting measurements provide evidence
+of the integrated architecture's performance, reliability,
+recovery behaviour and correctness.
+
+
+\subsubsection{Benchmarking overhead and measurement validity}
+\label{sec:measurement-validity}
+
+The initial experimental environment places the load generator,
+application and supporting services on the same physical host.
+Consequently, the benchmarking infrastructure competes with
+the application for available processing, memory and I/O
+resources.
+
+The methodology accounts for this limitation through the
+following principles:
+
+\begin{itemize}
+\item \textbf{Load generation accuracy.}
+Actual request submission rates are compared with the
+prescribed rates to establish whether the intended workload
+is reproduced.
+
+\item \textbf{Resource contention.}
+Load-generator CPU and memory consumption are monitored
+to distinguish application resource limitations from
+those introduced by the benchmarking infrastructure.
+
+\item \textbf{Monitoring overhead.}
+Instrumentation and measurement frequency remain limited
+to the requirements of the experiment.
+
+\item \textbf{Correctness verification overhead.}
+Computationally expensive verification procedures are
+performed outside the benchmark measurement period,
+as defined in Section~\ref{sec:dataset-verification}.
+The resource consumption of verification performed during
+execution is accounted for as part of the load generator's
+resource usage.
+
+\item \textbf{Environmental consistency.}
+Successive architecture comparisons use comparable
+hardware, software configurations and background activity,
+with relevant differences documented.
+\end{itemize}
+
+When the prescribed workload cannot be reproduced, or when
+the effects of the benchmarking infrastructure cannot be
+distinguished sufficiently from application behaviour,
+the affected performance result is considered inconclusive
+rather than an application failure.
+
 % Subsequent methodology subsections will be added after the experimental design is agreed.
 
 % Methodology topics: endpoint mix and data skew; synthetic counts, seed, generation

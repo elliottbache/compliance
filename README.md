@@ -254,6 +254,49 @@ Every request undergoes lightweight response checks. Independent SQL and storage
 
 Independent seeds control database and file generation, record and user selection, arrival jitter, mixed category selection, burst scheduling and provider simulation. The manifest identifies configuration, generator version, seeds, reference date, actual sizes, counts, distributions and payload hashes. Initial database and storage state are restored, residual work cleared and applicable caches reset before stabilization for each independent run. The generator is designed for bounded memory, batched inserts, modular generation, validation and progress reporting; it bypasses API and service layers using the application's SQLAlchemy models and operates only on a designated test database.
 
+### Benchmarking and Observability Tools
+
+The benchmarking infrastructure follows the same incremental engineering
+approach as the application. Initial measurements identify performance
+limitations and establish compliance with system requirements.
+Additional instrumentation, diagnostic procedures and automation are
+introduced when justified by observed engineering needs.
+
+| Function | Initial approach |
+| --- | --- |
+| Load generation | Locust with custom open-loop request scheduling, configurable demand profiles and reproducible workload selection. |
+| Application performance | Target and actual request rates, completed throughput, p50/p95 latency, error counts and rates, request and response sizes. |
+| PostgreSQL monitoring | Database size and active/total connections. |
+| Host and container monitoring | CPU, memory, disk space, disk read/write throughput and network throughput. |
+| Load-generator monitoring | Resource consumption and potential interference with the application. |
+| Logging | Existing application and component errors/warnings, complemented by timestamped benchmark events. |
+| Results storage | CSV or JSON files. |
+| Visualization | Locust graphs and Python-generated plots where useful. |
+| Benchmark execution | Manually initiated tests with configurable workloads and demand profiles. |
+| Correctness verification | Automated independent response, database and storage verification. |
+
+**Iterative scaling.** Individual workloads are evaluated under the
+prescribed demand profiles. When a performance limitation is identified,
+the investigation concentrates on the affected components. Relevant
+tests are repeated after each improvement, retaining the evidence
+necessary to justify engineering decisions and evaluate their
+effectiveness.
+
+**End-of-stage validation.** Once individual workloads satisfy their
+requirements, integrated testing evaluates cross-workload interference,
+longer-term resource consumption, reliability, recovery and data
+integrity. Failure injection tests are included where required by
+the organizational growth stage.
+
+**Measurement validity.** Actual request rates and load-generator
+resource consumption are monitored to identify benchmarking
+limitations. Expensive correctness verification takes place outside
+the measurement period. Successive architecture comparisons use
+comparable experimental conditions. Results are considered inconclusive
+when the prescribed workload cannot be reproduced or benchmarking
+overhead cannot be sufficiently distinguished from application
+limitations.
+
 ### Experimental Scope and Methodological Limitations
 
 Initial experiments target a single Intel Core i5-1235U laptop (10 cores, 12 logical processors, 16 GiB RAM, 512 GB NVMe SSD) using Docker and WSL2 (8 GiB configured memory, 4 GiB swap), with a co-located load generator, a maximum 150 GB experimental dataset and approximately 50 GB initial disk headroom.
@@ -274,7 +317,7 @@ Initial experiments target a single Intel Core i5-1235U laptop (10 cores, 12 log
 | Simplified mixed-read and final-state update verification | Transient inconsistencies or overwritten incorrect updates may escape detection. |
 | Seeded workloads | Intended submissions are reproducible, not exact concurrent execution or commit order. |
 
-Observability tooling, implementation, exact AI simulation parameters and empirical benchmark results remain pending. The full case study contains the detailed distributions, workload rules, verification coverage and limitations.
+Implementation, exact AI simulation parameters and empirical benchmark results remain pending. The full case study contains the detailed distributions, workload rules, verification coverage and limitations.
 
 ### Case Study
 

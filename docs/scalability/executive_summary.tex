@@ -116,5 +116,16 @@ ClamAV unavailable & 20 min & 20 min & 40 min & 10 min\\
 
 \textbf{Storage and AI simulation.} Mocked permanent storage retains actual HTTP payload transfers, validation and scanning. AI uses real query embeddings, vector retrieval and prompt assembly, with synthetic stored vectors and a simulated provider (99.3\% assumed per-call success, 10 min timeout; calibration capped at 100 paid calls and USD~10).
 
-\textbf{Experimental scope and limitations.} Initial tests use an i5-1235U laptop (10 cores, 16 GiB RAM, 512 GB NVMe), Docker/WSL2 (8 GiB RAM, 4 GiB swap), a co-located generator and a 150 GB dataset cap. Reduced data sizes, omitted historical audits, shared resources and finite samples limit inference. Simulations do not establish permanent storage durability or live AI capacity, cost, reliability or semantic quality. Storage performance is not extrapolated to 2.31 PB. Final-state checks do not prove every transient concurrent state. Tool selection, implementation and measurements remain pending.
+\textbf{Benchmarking and observability.}
+Locust with custom open-loop scheduling generates reproducible
+workloads and measures throughput, latency, errors and
+data-transfer volumes. Native PostgreSQL, operating-system
+and Docker tools monitor database size, connections and
+resource consumption, including that of the load generator.
+Existing logs, CSV/JSON exports and Python-generated plots
+support performance evaluation. Additional instrumentation
+and automation are introduced incrementally in response to
+observed engineering needs.
+
+\textbf{Experimental scope and limitations.} Initial tests use an i5-1235U laptop (10 cores, 16 GiB RAM, 512 GB NVMe), Docker/WSL2 (8 GiB RAM, 4 GiB swap), a co-located generator and a 150 GB dataset cap. Reduced data sizes, omitted historical audits, shared resources and finite samples limit inference. Simulations do not establish permanent storage durability or live AI capacity, cost, reliability or semantic quality. Storage performance is not extrapolated to 2.31 PB. Final-state checks do not prove every transient concurrent state. Implementation and measurements remain pending.
 \end{document}
