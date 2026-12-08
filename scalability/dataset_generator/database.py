@@ -1,0 +1,154 @@
+"""Safe, batched writes to the dedicated local benchmark database."""
+
+import os
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
+from sqlalchemy import Connection, Table, create_engine, insert, inspect, select, text
+from sqlalchemy.engine import URL, make_url
+from sqlalchemy.exc import ArgumentError
+from sqlalchemy.pool import NullPool
+
+DATABASE_ENV = "BENCHMARK_DATABASE_URL"
+DATABASE_NAME = "compliance_benchmark"
+DATABASE_USER = "compliance_benchmark"
+DATABASE_HOST = "127.0.0.1"
+DATABASE_PORT = 5433
+DATABASE_MARKER = "compliance-scalability-benchmark"
+MIGRATIONS_DIR = Path(__file__).resolve().parents[2] / "backend" / "migrations"
+
+
+class BenchmarkDatabaseError(RuntimeError):
+    """The target database does not satisfy a generator safety requirement."""
+
+
+def _get_database_url() -> URL:
+    raw_url = os.environ.get(DATABASE_ENV)
+    if not raw_url:
+        raise BenchmarkDatabaseError(f"{DATABASE_ENV} must be explicitly set")
+    try:
+        url = make_url(raw_url)
+    except (ArgumentError, ValueError):
+        raise BenchmarkDatabaseError("Invalid benchmark database URL") from None
+
+    if (
+        url.drivername != "postgresql+psycopg2"
+        or url.host != DATABASE_HOST
+        or url.port != DATABASE_PORT
+        or url.database != DATABASE_NAME
+        or url.username != DATABASE_USER
+        or not url.password
+        or url.query
+    ):
+        raise BenchmarkDatabaseError(
+            "Expected the dedicated local benchmark PostgreSQL endpoint and role, "
+            "with a password and no URL query parameters"
+        )
+    return url
+
+
+def _verify_target(connection: Connection) -> None:
+    """Confirm the connected server's database, role, schema and designation."""
+    database, user, schema, marker, privileged = connection.execute(
+        text(
+            """
+            SELECT current_database(), current_user, current_schema(),
+                   shobj_description(d.oid, 'pg_database'),
+                   r.rolsuper OR r.rolcreaterole OR r.rolcreatedb
+                       OR r.rolreplication OR r.rolbypassrls
+            FROM pg_database AS d
+            JOIN pg_roles AS r ON r.rolname = current_user
+            WHERE d.datname = current_database()
+            """
+        )
+    ).one()
+    if (
+        database != DATABASE_NAME
+        or user != DATABASE_USER
+        or schema != "public"
+        or marker != DATABASE_MARKER
+        or privileged
+    ):
+        raise BenchmarkDatabaseError(
+            "Connected database is not the designated benchmark database "
+            "with the restricted generator role and public schema"
+        )
+
+
+def _verify_migrations(connection: Connection) -> None:
+    expected_heads = set(ScriptDirectory(str(MIGRATIONS_DIR)).get_heads())
+    actual_heads = set(MigrationContext.configure(connection).get_current_heads())
+    if not expected_heads or expected_heads != actual_heads:
+        raise BenchmarkDatabaseError(
+            "Benchmark database is not at the current Alembic migration heads"
+        )
+
+
+def _verify_empty_tables(connection: Connection, tables: frozenset[Table]) -> None:
+    inspector = inspect(connection)
+    for table in sorted(tables, key=lambda item: item.fullname):
+        if table.schema not in (None, "public"):
+            raise BenchmarkDatabaseError("Only public-schema tables are supported")
+        if not inspector.has_table(table.name, schema="public"):
+            raise BenchmarkDatabaseError(f"Missing benchmark table: {table.fullname}")
+        # Stop at the first row instead of counting every row in a large table.
+        if (
+            connection.execute(select(1).select_from(table).limit(1)).first()
+            is not None
+        ):
+            raise BenchmarkDatabaseError(
+                f"Benchmark table is not empty: {table.fullname}"
+            )
+
+
+class BenchmarkDatabase:
+    """Batch writer; obtain an instance via open_benchmark_database()."""
+
+    def __init__(self, connection: Connection, tables: frozenset[Table]) -> None:
+        self._connection = connection
+        self._tables = tables
+
+    def insert_batch(self, table: Table, rows: list[dict[str, Any]]) -> int:
+        """Commit one batch; return its size only after a successful commit."""
+        if table not in self._tables:
+            raise BenchmarkDatabaseError(
+                f"Table not selected for generation: {table.fullname}"
+            )
+        if not rows:
+            return 0
+        with self._connection.begin():
+            self._connection.execute(insert(table), rows)
+        return len(rows)
+
+
+@contextmanager
+def open_benchmark_database(tables: Iterable[Table]) -> Iterator[BenchmarkDatabase]:
+    """Check safety and emptiness before exposing a writer on the same connection.
+
+    The caller must exclusively control the benchmark database during generation.
+    Only selected tables must be empty, allowing dependency-ordered modular runs.
+    No schema changes or destructive reset operations are performed here.
+    """
+    selected = frozenset(tables)
+    if not selected:
+        raise BenchmarkDatabaseError("Select at least one table for generation")
+    url = _get_database_url()
+    engine = create_engine(
+        url,
+        poolclass=NullPool,
+        hide_parameters=True,
+        connect_args={"connect_timeout": 5},
+    )
+    try:
+        with engine.connect() as connection:
+            with connection.begin():
+                _verify_target(connection)
+                _verify_migrations(connection)
+                _verify_empty_tables(connection, selected)
+            yield BenchmarkDatabase(connection, selected)
+    finally:
+        engine.dispose()
