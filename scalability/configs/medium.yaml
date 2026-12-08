@@ -1,0 +1,26 @@
+dataset_name: medium
+stage: medium
+reference_date: '2026-01-01'
+database_seed: 42
+attachment_seed: 43
+counts:
+  clients: 2250
+  sites: 2475
+  users: 128
+  inspectors: 75
+  certifiers: 10
+  regulations: 150
+  rules: 4500
+  certifications: 34650
+  findings: 346500
+  attachments: 693000
+  finding_attachment_links: 1039500
+  historical_audit_events: 1181250
+  rag_documents: 150
+  rag_clauses: 15000
+  rag_embeddings: 15000
+batch_size: 10000
+storage_mode: simulated
+limits:
+  total_dataset_gb: 150
+output_directory: scalability/output

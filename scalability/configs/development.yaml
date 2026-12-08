@@ -1,0 +1,27 @@
+# Small development dataset; not a benchmark target.
+dataset_name: development
+stage: medium
+reference_date: '2026-01-01'
+database_seed: 42
+attachment_seed: 43
+counts:
+  clients: 10
+  sites: 11
+  users: 8
+  inspectors: 3
+  certifiers: 10
+  regulations: 2
+  rules: 60
+  certifications: 154
+  findings: 1540
+  attachments: 3080
+  finding_attachment_links: 4620
+  historical_audit_events: 5305
+  rag_documents: 2
+  rag_clauses: 200
+  rag_embeddings: 200
+batch_size: 10000
+storage_mode: simulated
+limits:
+  total_dataset_gb: 150
+output_directory: scalability/output

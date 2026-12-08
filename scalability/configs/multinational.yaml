@@ -1,0 +1,30 @@
+# Full theoretical target for reference only. Exceeds laptop capacity.
+# Explicitly reduce counts before generation on the experimental host.
+dataset_name: multinational_full_target
+stage: multinational
+reference_date: '2026-01-01'
+database_seed: 42
+attachment_seed: 43
+counts:
+  clients: 1500000
+  sites: 1650000
+  users: 85000
+  inspectors: 50000
+  certifiers: 200
+  regulations: 100000
+  rules: 3000000
+  certifications: 23100000
+  findings: 231000000
+  attachments: 462000000
+  finding_attachment_links: 693000000
+  historical_audit_events: 787500000
+  rag_documents: 100000
+  rag_clauses: 10000000
+  rag_embeddings: 10000000
+batch_size: 10000
+storage_mode: simulated
+limits:
+  total_dataset_gb: 150
+  database_gb: 100
+  attachment_storage_gb: 50
+output_directory: scalability/output

@@ -1,0 +1,26 @@
+dataset_name: large
+stage: large
+reference_date: '2026-01-01'
+database_seed: 42
+attachment_seed: 43
+counts:
+  clients: 60000
+  sites: 66000
+  users: 3400
+  inspectors: 2000
+  certifiers: 50
+  regulations: 4000
+  rules: 120000
+  certifications: 924000
+  findings: 9240000
+  attachments: 18480000
+  finding_attachment_links: 27720000
+  historical_audit_events: 31500000
+  rag_documents: 4000
+  rag_clauses: 400000
+  rag_embeddings: 400000
+batch_size: 10000
+storage_mode: simulated
+limits:
+  total_dataset_gb: 150
+output_directory: scalability/output

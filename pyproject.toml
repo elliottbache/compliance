@@ -55,6 +55,9 @@ dev = [
   "spacy==3.8.3",
   "httpx==0.28.1",
 ]
+scalability = [
+  "PyYAML==6.0.3",
+]
 
 [tool.setuptools]
 # Tell setuptools that packages live under `backend/src/`
