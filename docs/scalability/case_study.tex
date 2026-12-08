@@ -33,11 +33,15 @@
 \newcommand{\source}[1]{\textsuperscript{\ref{#1}}}
 \begin{document}
 % Evolving case study. Methodology and initial dataset-generator implementation.
+% Revision history (implementation checkpoints):
+% v0.12.0 -- Handover 01: package integration, configuration and capacity estimation.
+% v0.13.0 -- Handover 02: database isolation, safety and bulk insertion.
+% v0.14.0 -- Handover 03: statistical utilities, random streams and numerical verification.
 {\Huge\bfseries\color{teal} Backend Scalability Engineering}\par
 {\Large\color{muted} A FastAPI and PostgreSQL case study}\par
 \vspace{2pt}
 {\normalsize Elliott Bache \enspace | \enspace \href{https://github.com/elliottbache/compliance}{github.com/elliottbache/compliance}}\par
-{\small\color{muted} 8 December 2026 \enspace | \enspace Methodology and initial implementation, v0.13.0}\par
+{\small\color{muted} 8 December 2026 \enspace | \enspace Methodology and initial implementation, v0.14.0}\par
 \vspace{4pt}
 \section{Workload modelling and system requirements}
 \subsection{Context and scope}
@@ -932,7 +936,7 @@ Relationship counts are deliberately heterogeneous. Variable cardinalities are m
 \[
 \Pr(X=k)=(k+1)p^2(1-p)^k,\qquad k=0,1,2,\ldots .
 \]
-The distribution is shifted by the minimum and normalized over the permitted range. The target mean for each nonempty parent population is the configured child count divided by the parent count (the association count for finding--attachment links). Calibration targets this mean within the established bounds. Sampled counts are reconciled with the configured totals while preserving the distribution as closely as possible. Realized means, ranges and quantiles are recorded.
+The distribution is shifted by the minimum and normalized over the permitted range. The target mean for each nonempty parent population is the configured child count divided by the parent count (the association count for finding--attachment links). Calibration targets this mean within the achievable range of the selected distribution; the cardinality bounds alone do not guarantee that a mean is attainable. Sampled counts are reconciled with the configured totals while preserving the distribution as closely as possible. Realized means, ranges and quantiles are recorded. The numerical calibration and reconciliation procedures are described in Section~\ref{sec:generator-statistics}.
 
 \begin{minipage}{\linewidth}
 \captionof{table}{Relationship bounds and mean cardinalities at full theoretical scale.}\label{tab:cardinalities}
@@ -1151,7 +1155,7 @@ Exact expected field values and page contents &Yes&No\\
 
 \clearpage
 \subsubsection{Reproducibility and dataset restoration}\label{sec:dataset-reproducibility}
-The methodology uses configurable independent random seeds for database generation, attachment generation, workload record and identity selection, inter-arrival jitter, mixed category selection, long-duration burst scheduling, and simulated AI provider latency and failures. The same seeds are reused for architecture comparisons. Identical seeds reproduce the intended workload, not necessarily execution order, transaction interleaving or timing on a concurrent system.
+The methodology uses configurable independent random seeds for database generation, attachment generation, workload record and identity selection, inter-arrival jitter, mixed category selection, long-duration burst scheduling, and simulated AI provider latency and failures. The same seeds are reused for architecture comparisons. Dataset reproducibility assumes identical configuration (including batch sizes), implementation and dependency versions; independent generator streams are described in Section~\ref{sec:generator-randomness}. Identical seeds reproduce the intended workload, not necessarily execution order, transaction interleaving or timing on a concurrent system.
 
 Before each independent benchmark execution, the initial database and attachment storage state is restored, residual processing state and temporary files are cleared, and applicable caches are reset. The standard stabilization procedure follows. Restoration occurs after post-test correctness verification and outside measurement.
 
@@ -1172,7 +1176,7 @@ The manifest and request ledger provide the independent inputs to correctness ve
 Requirement & Design constraint\\
 \midrule
 Configurability & Stage, explicit entity counts, reference date, seeds, insertion batch size, storage mode and limits, and output directory.\\
-Reproducibility & Equivalent data from identical configuration.\\
+Reproducibility & Equivalent data from identical configuration, implementation and dependency versions.\\
 Memory efficiency & Bounded memory use rather than retention of the complete dataset in memory.\\
 Generation efficiency & Bulk insertion and batched processing.\\
 Referential integrity & Valid database and application-level constraints.\\
@@ -1358,7 +1362,7 @@ Selected failure scenarios & Isolated, finite fault experiments do not establish
 \label{sec:benchmark-infrastructure-implementation}
 \subsection{Synthetic dataset generator}
 \label{sec:generator-implementation}
-The initial implementation establishes the generator's Python package, configuration, capacity estimation and database interface. The generator is independently versioned, initially as v0.1.0. Entity and attachment payload generation remain pending.
+The initial implementation establishes the generator's Python package, configuration, capacity estimation, database interface and statistical utilities. The generator is independently versioned, initially as v0.1.0. Entity and attachment payload generation remain pending.
 
 \subsubsection{Package integration}
 The generator is implemented as a standalone Python command-line tool in the repository's root-level \texttt{scalability/dataset\_generator/} package, separate from the production backend. This isolates experimental dependencies, separates the system under evaluation from its evaluation tools, and avoids unnecessary changes to production packaging and deployment.
@@ -1378,7 +1382,7 @@ Initial configuration validation covers:
 \item One RAG document per regulation, one embedding per clause and basic feasibility of finding--attachment associations.
 \item Valid seeds, storage modes and limits, and rejection of missing or unknown configuration fields.
 \end{itemize}
-Complete statistical and conditional relationship feasibility remains to be validated as the corresponding generators are implemented.
+Statistical calibration rejects unattainable means as described in Section~\ref{sec:generator-statistics}. Complete conditional relationship feasibility remains to be validated as the corresponding entity generators are implemented.
 
 The implemented estimator applies the row-size measurements and planning multiplier in Section~\ref{sec:dataset-dimensions}. Its outputs reproduce the physical database planning estimates in Table~\ref{tab:dataset-capacity}. Exceeding the estimated database allocation produces a warning; the tool does not automatically resize the dataset. The estimates remain unvalidated against physical synthetic datasets.
 
@@ -1427,18 +1431,85 @@ Insertion uses SQLAlchemy Core with the existing ORM models' table definitions. 
 
 Each batch executes in an independent transaction. Successful batches are committed immediately. A failed batch is rolled back and generation stops, leaving earlier committed batches persisted. Consequently, generation failures can leave incomplete datasets requiring manual cleanup. No automatic retries, resumable generation or destructive database reset are provided initially. This loading strategy prioritizes correctness, isolation and simplicity over maximum insertion throughput; PostgreSQL COPY and alternative loading mechanisms remain possible optimizations if measured generation performance warrants investigation.
 
+
+\subsubsection{Statistical utilities and cardinality assignment}\label{sec:generator-statistics}
+The statistical utilities in \texttt{scalability/dataset\_generator/distributions.py} implement the distributions specified in Section~\ref{sec:dataset-cardinalities}. NumPy is the only additional numerical dependency; bisection provides the required calibration without a separate SciPy dependency.
+
+\textbf{Numerical calibration.} For minimum and maximum cardinalities $a$ and $b$, the shifted negative binomial probabilities are calculated over $0\leq k\leq b-a$ and normalized. The common factor $p^2$ cancels in normalization, so the numerical weights are proportional to $(k+1)(1-p)^k$. Bisection adjusts $p$ until the expected cardinality matches the configured mean. With $r=2$, the limiting maximum mean is
+\[
+\mu_{\max}=a+\frac{\sum_{k=0}^{b-a} k(k+1)}{\sum_{k=0}^{b-a}(k+1)}
+=a+\frac{2(b-a)}{3}.
+\]
+For nondegenerate ranges, this upper limit is approached as $p\to0^+$, not attained at strictly positive $p$. All reference means for certifications, findings, attachments, rules and RAG clauses in Table~\ref{tab:cardinalities} are attainable. Unsupported means raise an informative exception rather than altering the prescribed shape parameter. Deterministic relationships are handled separately.
+
+\textbf{Frequency histograms.} Rather than materializing an array of cardinalities for all parents, the generator samples a frequency histogram directly from a multinomial distribution. The bin for cardinality $c$ contains the number of parents with $c$ children. Histogram storage therefore depends on the permitted cardinality range rather than the parent population. For the full multinational population of 23.1 million certifications, an individual 64-bit cardinality array would occupy 184.8 MB for either relationship, compared with 408 bytes for the 51-bin findings histogram and 808 bytes for the 101-bin attachments histogram. These are calculated array payload sizes, not measured process memory; temporary arrays, Python overhead and active batches are excluded.
+
+\textbf{Exact aggregate-count reconciliation.} If the sampled histogram does not produce the configured child count, the algorithm selects an eligible cardinality bin with probability proportional to its frequency and moves one parent to the adjacent bin in the required direction. Eligibility respects the cardinality bounds. Each adjustment changes the total child count by one without changing the parent count, and the process continues until the target is reached. This is equivalent to choosing among eligible individual parents without storing them explicitly. Reconciliation modifies the sampled distribution to achieve the exact total with limited disturbance to its shape.
+
+\textbf{Batched assignment.} NumPy's multivariate hypergeometric sampler draws frequencies from the remaining histogram without replacement. The selected frequencies are expanded and shuffled within the active batch, then deducted from the remaining histogram. This assigns one cardinality to each parent, preserves the reconciled histogram and exact child count, and bounds the cardinality storage by the histogram and active batch sizes. The memory-efficient \texttt{marginals} algorithm supports populations below one billion, sufficient for the currently modelled parent populations.
+
+\textbf{Special distributions.} Sites per client use an initial 95\% single-site probability and a shifted, truncated negative binomial distribution for the remaining clients (mean three sites among multi-site clients at the reference overall mean of 1.1). Reconciliation can slightly change the realized single-site proportion. An exclusively single-site population is supported as a deterministic case. Conditional finding--attachment link calibration remains pending until attachment record generation, since the permissible links depend on available findings within each certification.
+
+\subsubsection{Independent random-number streams}\label{sec:generator-randomness}
+The \texttt{randomness.py} module in the dataset-generator package derives independent NumPy random-number generators from the master database and attachment seeds using \texttt{SeedSequence} and fixed numerical stream identifiers. Database streams cover clients and sites, users, certifiers, regulations and rules, certifications, findings, historical audit events and RAG data. Attachment streams cover payload generation, metadata and finding associations. Separate seed domains keep the database and attachment streams distinct even when their master seed values coincide. Stable identifiers prevent changes to unrelated streams, or the addition of another generator, from altering existing streams, supporting modular generation and debugging. Reproducibility assumes identical configuration, implementation and dependency versions; changing the batch size can change the assignment of cardinalities to individual parents.
+
+\subsubsection{Numerical verification}\label{sec:generator-numerical-verification}
+Table~\ref{tab:generator-histogram-results} reports realized histograms from execution of the statistical utilities at the approved reference counts. All three aggregate child counts are achieved exactly. Quantiles use the nearest-rank method.
+
+\begin{minipage}{\linewidth}
+\captionof{table}{Reported statistical verification of generated relationship histograms. These are numerical results, not persisted database records.}\label{tab:generator-histogram-results}
+\small
+\begin{tabularx}{\linewidth}{>{\bfseries}p{0.20\linewidth} >{\raggedleft\arraybackslash}X >{\raggedleft\arraybackslash}X >{\raggedleft\arraybackslash}X}
+\toprule
+Statistic & Sites/client (medium) & Findings/cert. (multinational) & Attachments/cert. (multinational)\\
+\midrule
+Parents & 2,250 & 23,100,000 & 23,100,000\\
+Children & 2,475 & 231,000,000 & 462,000,000\\
+Minimum & 1 & 0 & 0\\
+Mean & 1.1 & 10.0 & 20.0\\
+Maximum & 7 & 50 & 100\\
+$p_{50}$ & 1 & 8 & 17\\
+$p_{95}$ & 2 & 25 & 49\\
+$p_{99}$ & 4 & 35 & 68\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+The complete population of 23.1 million multinational finding cardinalities is also consumed in batches of at most 10,000 elements. The resulting histogram exactly matches the original reconciled histogram, verifying count preservation through the batched assignment procedure.
+
+\clearpage
+\textbf{Attachment size sampling.} Rejection sampling implements the approved right-truncated log-normal distribution (Figure~\ref{fig:attachment-pdf}). Samples exceeding 100 MB are discarded and resampled rather than clipped. The probability of rejection is sufficiently small to avoid a more elaborate sampling algorithm. Table~\ref{tab:generator-size-results} compares 500,000 numerical samples generated using seed 42 with the theoretical distribution.
+
+\begin{minipage}{\linewidth}
+\captionof{table}{Reported numerical verification of attachment size sampling (MB).}\label{tab:generator-size-results}
+\small
+\begin{tabularx}{\linewidth}{Y r r}
+\toprule
+Statistic & Theoretical & Observed\\
+\midrule
+Mean & 5.000 & 5.001\\
+Median & 3.050 & 3.046\\
+$p_{95}$ & 15.770 & 15.771\\
+$p_{99}$ & 30.970 & 31.089\\
+Maximum & 100 (permitted) & 99.606\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+The results closely match the reference distribution. They concern numerical samples only; actual file generation, size discretization and the realized physical attachment size distribution remain pending.
+
 \subsubsection{Remaining generation design}\label{sec:generator-pending}
 The following decisions have been approved but are not yet implemented:
 \begin{itemize}
 \item Modular generation ordered by entity dependencies, using the database interface described above.
-\item Independent random-number streams per entity group, derived from the master database and attachment seeds. This reduces the effect of changes in one generator on unrelated entities.
 \item Independently executable dataset validation and a JSON manifest, supplemented by separate files or reproducible mappings where necessary.
+\item Entity and attachment payload generation, including conditional finding--attachment link calibration.
 \end{itemize}
 The entity dependency and generation-order diagram remains deferred until the generator is complete, when it can reflect the actual implementation.
 
 \subsubsection{Implementation and verification status}\label{sec:generator-verification-status}
 \begin{minipage}{\linewidth}
-\captionof{table}{Cumulative dataset-generator implementation and verification status after Step 3.}\label{tab:generator-checkpoint-01}
+\captionof{table}{Cumulative dataset-generator implementation and verification status after Step 4.}\label{tab:generator-checkpoint-01}
 \small
 \begin{tabularx}{\linewidth}{>{\bfseries}p{0.29\linewidth} Y r}
 \toprule
@@ -1447,13 +1518,14 @@ Development step & Implemented functionality & Tests passed\\
 Package integration & Executable Python package and command-line interface. & 3\\
 Configuration and estimation & YAML loading, Pydantic validation, target relationship means, capacity estimation and four configuration files. & 43\\
 Database interface & Connection validation, database identity and privilege checks, migration and table checks, transaction handling and resource cleanup. & 33\\
+Statistical utilities & Numerical calibration, histogram reconciliation, batched assignment, attachment size sampling and independent random streams. & 57\\
 \midrule
-Total & Reported automated pytest results in an isolated Python environment. & 79\\
+Total & Reported automated pytest results in an isolated Python environment. & 136\\
 \bottomrule
 \end{tabularx}
 \end{minipage}\par
 
-The Step 3 transaction tests use SQLite; PostgreSQL-specific safety checks use mocks. These tests establish initial interface behaviour under the tested conditions, not live PostgreSQL integration. Successful application migration execution and live PostgreSQL integration have not yet been confirmed, nor has integration with the developer's exact dependency environment and repository state. No synthetic database rows or attachment payloads have been generated, and no generation performance, resource consumption or actual synthetic dataset sizes have been measured.
+Step 3 uses SQLite transaction tests and mocked PostgreSQL safety checks. Step 4 adds 50 statistical utility tests and seven independent-stream tests using Python 3.13 and NumPy 2.3.5, without live database operations. Live PostgreSQL integration, application migration execution and integration with the developer's exact environment and repository remain unconfirmed. No database rows or attachment payloads have been generated; generation performance, process resource consumption and physical dataset sizes remain unmeasured.
 
 \clearpage
 \section*{References}
