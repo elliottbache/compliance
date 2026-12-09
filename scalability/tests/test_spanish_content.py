@@ -32,7 +32,7 @@ def test_text_utf8_exact_byte_length(tmp_path: Path, offset: int) -> None:
     # Exercise cuts both inside and outside multibyte accented characters.
     paragraph = files.REPORT_TEXT.encode("utf-8")
     identifier = "txt_000_000"
-    header = f"Informe de inspección sintético {identifier}\n"
+    header = f"Informe de inspección sintético {identifier}\n".encode()
     target = len(header) + len(paragraph) + paragraph.index("ó".encode()) + offset
     files._write_text(path, target, identifier)
     assert path.stat().st_size == target

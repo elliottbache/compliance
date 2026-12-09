@@ -68,7 +68,7 @@ def _image(path: Path, fmt: str, pixels: int, seed: int, identifier: str) -> Non
 
 
 def _write_text(path: Path, target: int, identifier: str) -> None:
-    header = f"Informe de inspección sintético {identifier}\n"
+    header = f"Informe de inspección sintético {identifier}\n".encode()
     paragraph = REPORT_TEXT.encode("utf-8")
     remaining = target - len(header)
     with path.open("wb") as file:
