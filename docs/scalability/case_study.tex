@@ -42,11 +42,12 @@
 % v0.15.1 -- Editorial clarification: histogram worked example, record relationships and named implementation checkpoints.
 % v0.15.2 -- Clarify histogram planning, sampling and batch assignment; omit sampler-specific implementation details.
 % v0.15.3 -- Remove redundant quantitative histogram memory discussion.
+% v0.16.0 -- Handover 05: physical and relational attachment generation, realized payload distribution and identity mapping.
 {\Huge\bfseries\color{teal} Backend Scalability Engineering}\par
 {\Large\color{muted} A FastAPI and PostgreSQL case study}\par
 \vspace{2pt}
 {\normalsize Elliott Bache \enspace | \enspace \href{https://github.com/elliottbache/compliance}{github.com/elliottbache/compliance}}\par
-{\small\color{muted} 9 December 2026 \enspace | \enspace Methodology and initial implementation, v0.15.3}\par
+{\small\color{muted} 9 December 2026 \enspace | \enspace Methodology and initial implementation, v0.16.0}\par
 \vspace{4pt}
 \section{Workload modelling and system requirements}
 \subsection{Context and scope}
@@ -962,7 +963,7 @@ Embeddings per clause &1&1&1\\
 \end{tabularx}
 \end{minipage}\par
 
-Sites per client use a predominantly single-site population with a shifted negative binomial tail for multi-site clients, calibrated to the configured overall mean (1.1 at full theoretical scale). Certifications are assigned approximately uniformly across inspectors (462 per inspector over seven years at full target scale). Findings and attachments are generated independently conditional on certification. Links are subsequently constrained by the number of available distinct findings in the same certification; the mean link count is calibrated after applying this restriction. Each finding references a rule from the certification's regulation. Each certification references a regulation and a certifier selected from that regulation's assigned pool. The pool is a generator-side selection constraint, not a persisted business constraint. No artificial duplication of an association is used to meet a target count.
+Sites per client use a predominantly single-site population with a shifted negative binomial tail for multi-site clients, calibrated to the configured overall mean (1.1 at full theoretical scale). Certifications are assigned approximately uniformly across inspectors (462 per inspector over seven years at full target scale). Findings and attachments are generated independently conditional on certification. Links are subsequently constrained by the number of available distinct findings in the same certification. Calibration targets the overall mean after applying this restriction (Section~\ref{sec:generator-statistics}). Each finding references a rule from the certification's regulation. Each certification references a regulation and a certifier selected from that regulation's assigned pool. The pool is a generator-side selection constraint, not a persisted business constraint. No artificial duplication of an association is used to meet a target count.
 
 \subsubsection{Temporal distribution and archive state}\label{sec:dataset-temporal}
 All timestamps use a fixed reference date. Clients and sites are assumed to exist at the beginning of the seven-year retention period; progressive growth is not modelled. Certification dates are uniform over the period, with the final two weeks open and older certifications closed (95\% Pass, 5\% Fail), resolved 14 days after inspection. Findings inherit their certification's state; attachment timestamps respect its chronology.
@@ -1065,11 +1066,34 @@ The AI workload retains real database vector retrieval and prompt assembly. Synt
 
 \clearpage
 \subsubsection{Physical attachment dataset and storage simulation}\label{sec:dataset-files}
-The generator produces valid representative PDF, JPEG, PNG, TXT and DOCX base files according to Table~\ref{tab:workload-filetypes}. The target size grid is logarithmic, beginning at 0.1 MB and increasing by a factor of 1.25, capped at 100 MB. This gives 32 target sizes per format, or 160 base files. The nominal base-file total is approximately 2.52 GB before additional variants. Actual sizes must be recorded because format overhead and encoding constraints may prevent exact matches.
+\textbf{Reference file collection.} The generator has produced 160 valid representative PDF, JPEG, PNG, TXT and DOCX base files according to Table~\ref{tab:workload-filetypes}. The target size grid is logarithmic, beginning at 0.1 MB and increasing by a factor of 1.25, capped at 100 MB (32 sizes per format). All files passed format, MIME-type and size validation, with a maximum permitted deviation of 2\% from each target and a strict 100 MB upper bound. The actual aggregate size is approximately 2.501 GB, compared with the nominal estimate of approximately 2.52 GB. A catalogue records actual sizes, types and SHA-256 hashes. The collection is reusable across growth stages. Deterministic variants with distinct whole-file hashes are supported but are not included in the initial collection; variant counts will depend on benchmark requirements.
 
-For each attachment, the generator samples the truncated log-normal target size and maps it to the nearest available size for the selected format. The realized distribution and mean are checked against Figure~\ref{fig:attachment-pdf}. The generator uses valid format-specific variations containing distinct fixed-length identifiers to avoid identical whole-file hashes where needed. Variant counts and the exact payload-generation method remain implementation parameters. Changing an identifier changes the file hash but does not eliminate block-level deduplication or all antivirus caching effects. Reuse of base content is therefore a limitation to be recorded.
+\textbf{Realized attachment sizes.} For each attachment, the generator samples the continuous truncated log-normal target size and selects the nearest actual available file size within the selected format. Table~\ref{tab:attachment-realized} reports the complete mapping for the medium-stage population of 693,000 attachments.
 
-The manifest contains the actual type, size and SHA-256 hash of each generated payload. The mapping from attachment identity to expected payload must be reproducible, including newly uploaded records when served by the storage simulator. The same base pool is reused across growth stages.
+\begin{minipage}{\linewidth}
+\captionof{table}{Medium-stage attachment-size mapping results. Sizes are in MB except aggregate volume (TB).}\label{tab:attachment-realized}
+\small
+\begin{tabularx}{\linewidth}{Y r r r}
+\toprule
+Statistic & Theoretical & Sampled & Realized\\
+\midrule
+Mean & 5.000 & 4.998 & 4.977\\
+Median & 3.05 & 3.10 & 2.85\\
+$p_{95}$ & 15.77 & 15.80 & 16.75\\
+$p_{99}$ & 30.97 & 31.00 & 32.69\\
+Aggregate volume (TB) & 3.465 & --- & 3.449\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+Sampled quantiles are approximate (0.1 MB histogram bins); realized quantiles use the actual selected file frequencies. The realized mean is approximately 0.46\% below the theoretical mean. Discretization causes larger differences at individual percentiles while preserving the intended aggregate volume closely. These are dataset-generation results, not application performance measurements: the complete medium-stage relational population was not inserted into PostgreSQL for this measurement. The nominal business-sizing targets remain unchanged.
+
+\textbf{Independent payload verification.} Each sequential initial attachment ID maps reproducibly to a reference file through a memory-mapped unsigned 8-bit NumPy array (one byte per attachment). The catalogue supplies the expected size, MIME type and SHA-256 hash without using the application queries under test. The complete mapping need not be loaded into memory. The attachment manifest records catalogue and mapping hashes, generation seeds, attachment counts, realized distributions and logical and physical storage volumes.
+
+\clearpage
+\textbf{Initial dataset storage modes.} Both generator modes are implemented. Real storage independently copies a reference file for each logical attachment and verifies its size and hash; hard and symbolic links are not used in place of physical copies. Simulated storage generates the full configured relational attachment population and its associations without individual physical copies; the reference collection and identity mapping define the expected content. The medium-stage mapping represents approximately 3.449 TB of logical payload using a 2.501 GB reference collection and a 693 KB mapping in simulated mode. Physical storage requirements are checked before attachment insertion; the database contribution still uses preliminary sizing estimates.
+
+\textbf{Application-side storage simulation.} The generator supplies the initial data and independent verification information; the application-side simulator has not yet been implemented. Newly uploaded records will also require reproducible expected payloads. Table~\ref{tab:storage-modes} defines the intended benchmark behaviour, not a completed application feature.
 
 \begin{minipage}{\linewidth}
 \captionof{table}{Scope of real and simulated attachment storage.}\label{tab:storage-modes}
@@ -1087,7 +1111,7 @@ Permanent storage integrity &Verify bytes and existence&Not evaluated\\
 \end{tabularx}
 \end{minipage}\par
 
-In real-storage runs, space is reserved for the base pool, initial persisted attachments and expected newly retained uploads throughout the test, with a 20\% margin on expected new upload volume. Temporary storage and database growth have separate allowances. In simulated-storage runs, the permanent upload volume does not accumulate; temporary uploads and quarantine may still accumulate while processing is outstanding and must be included in working-space calculations. Temporary files are removed once processing is complete. At multinational sustained upload demand, 37.5 MB/s corresponds to 135 GB/h, already exceeding the planned attachment allocation in one hour. Long-duration mixed tests or large upload workloads therefore require simulation or a larger experimental host. The simulation removes cumulative permanent storage consumption but retains actual HTTP payload transfer, request parsing, validation, antivirus scanning and response streaming. Replacing the complete transfer with an artificial delay would omit these resource costs and their interaction with other workloads. Simulated storage does not validate permanent storage I/O, durability or large-object-count performance.
+In real-storage runs, space is reserved for the base pool, initial persisted attachments and expected newly retained uploads throughout the test, with a 20\% margin on expected new upload volume. Temporary storage and database growth have separate allowances. In simulated-storage runs, the permanent upload volume does not accumulate; temporary uploads and quarantine may still accumulate while processing is outstanding and must be included in working-space calculations. Temporary files are removed once processing is complete. At multinational sustained upload demand, 37.5 MB/s corresponds to 135 GB/h, already exceeding the planned attachment allocation in one hour. Long-duration mixed tests or large upload workloads therefore require simulation or a larger experimental host. The planned application simulation removes cumulative permanent storage consumption but retains actual HTTP payload transfer, request parsing, validation, antivirus scanning and response streaming. Replacing the complete transfer with an artificial delay would omit these resource costs and their interaction with other workloads. Simulated storage does not validate permanent storage I/O, durability or large-object-count performance.
 
 \clearpage
 \subsubsection{Workload record selection and filters}\label{sec:dataset-selection}
@@ -1168,7 +1192,7 @@ The dataset manifest contains the following fields:
 \begin{itemize}
 \item Dataset identifier, growth stage, explicit target entity counts, configuration, seeds and reference date.
 \item Generator version, initial per-table counts, realized cardinality distributions, and actual database and attachment storage sizes.
-\item Attachment identity-to-payload mapping, file sizes and SHA-256 hashes, and the applicable storage mode.
+\item Attachment identity-to-payload mapping and reference catalogue, their SHA-256 hashes, actual file sizes and types, realized size distribution, logical and physical attachment volumes, and the applicable storage mode.
 \end{itemize}
 The manifest and request ledger provide the independent inputs to correctness verification and allow benchmark results to be traced to the exact dataset and intended workload.
 
@@ -1344,8 +1368,8 @@ Simplified synthetic history & Fixed client and site populations, synthetic cont
 Preliminary storage estimates & Small row-size samples and an approximate overhead multiplier do not establish actual physical database size.\\
 Reduced multinational database & The largest integrated dataset represents only a fraction of the full retained database. Size trends do not prove full-scale performance.\\
 Historical audit omission & Integrated multinational tests retain normal new audit writes but do not reproduce historical audit-table and index sizes or their resource effects.\\
-Reduced attachment volume & Real storage runs cover only the volumes exercised. The gap to 2.31 PB is too large for performance extrapolation because caching, layout and I/O bottlenecks may change. Simulated storage does not establish durability or full storage I/O.\\
-Reused synthetic payloads & Repeated base content may affect caching, deduplication and scanning costs; synthetic vectors do not establish semantic retrieval quality.\\
+Reduced attachment volume & Real storage runs cover only the volumes exercised. The gap to 2.31 PB is too large for performance extrapolation because caching, layout and I/O bottlenecks may change. Simulated storage does not establish permanent storage throughput, durability or large-object-count performance.\\
+Reused synthetic payloads & Repeated reference content may affect caching, deduplication and antivirus behaviour. Distinct whole-file hashes do not necessarily eliminate block-level deduplication or antivirus caching. Synthetic images may compress differently from real inspection photographs; size discretization changes realized percentiles. Synthetic vectors do not establish semantic retrieval quality.\\
 Simulated AI provider & Calibration is limited; simulated provider behaviour cannot establish live-provider throughput, cost or reliability.\\
 Shared experimental host & Load generation, verification and backend services compete for resources; local networking does not reproduce geographically distributed clients.\\
 Finite samples and durations & Sparse requests and correlated failures limit statistical confidence; finite runs cannot prove indefinite sustained capacity.\\
@@ -1385,7 +1409,7 @@ Preliminary rule storage estimate & Longer implemented rule descriptions are not
 \label{sec:benchmark-infrastructure-implementation}
 \subsection{Synthetic dataset generator}
 \label{sec:generator-implementation}
-The implementation establishes the generator's Python package, configuration, capacity estimation, database interface and statistical utilities, together with generation of the eight core relational entities. The generator is independently versioned, initially as v0.1.0. Attachment records and payloads, historical audit events, RAG data and complete dataset validation remain pending.
+The implementation establishes the generator's Python package, configuration, capacity estimation, database interface and statistical utilities, together with generation of the eight core relational entities, physical attachment files, attachment records and finding--attachment links. The generator is independently versioned, initially as v0.1.0. Historical audit events, RAG data and complete dataset validation remain pending. The application-side storage simulator is also pending.
 
 \subsubsection{Package integration}
 The generator is implemented as a standalone Python command-line tool in the repository's root-level \texttt{scalability/dataset\_generator/} package, separate from the production backend. This isolates experimental dependencies, separates the system under evaluation from its evaluation tools, and avoids unnecessary changes to production packaging and deployment.
@@ -1405,7 +1429,7 @@ Initial configuration validation covers:
 \item One RAG document per regulation, one embedding per clause and basic feasibility of finding--attachment associations.
 \item Valid seeds, storage modes and limits, and rejection of missing or unknown configuration fields.
 \end{itemize}
-Statistical calibration rejects unattainable means as described in Section~\ref{sec:generator-statistics}. Complete conditional relationship feasibility remains to be validated as the corresponding entity generators are implemented.
+Statistical calibration rejects unattainable means as described in Section~\ref{sec:generator-statistics}. Finding--attachment calibration accounts for the realized availability of findings within each certification; complete dataset validation remains pending.
 
 The implemented estimator applies the row-size measurements and planning multiplier in Section~\ref{sec:dataset-dimensions}. Its outputs reproduce the physical database planning estimates in Table~\ref{tab:dataset-capacity}. Exceeding the estimated database allocation produces a warning; the tool does not automatically resize the dataset. The estimates remain unvalidated against physical synthetic datasets. The implemented rule descriptions are longer than those represented by the original 111-byte mean rule row size; the estimate is not recalibrated at this checkpoint.
 
@@ -1516,7 +1540,7 @@ The sampled histogram is \texttt{[1, 3, 3, 2, 1]}: one certification receives no
 
 The four certifications in Figure~\ref{fig:histogram-assignment} receive six findings in total. The generator can stream those child records with the corresponding certification identifiers into bounded insertion batches and discard the assigned cardinalities when no longer needed. Repeating the process until all bins are empty preserves every reconciled frequency and guarantees the configured totals upon successful completion. The same mechanism supports the other variable parent--child relationships; it determines counts, not the selection of other foreign keys or the contents of records.
 
-\textbf{Special distributions.} Sites per client use an initial 95\% single-site probability and a shifted, truncated negative binomial distribution for the remaining clients (mean three sites among multi-site clients at the reference overall mean of 1.1). Reconciliation can slightly change the realized single-site proportion. An exclusively single-site population is supported as a deterministic case. Conditional finding--attachment link calibration remains pending until attachment record generation, since the permissible links depend on available findings within each certification.
+\textbf{Special distributions.} Sites per client use an initial 95\% single-site probability and a shifted, truncated negative binomial distribution for the remaining clients (mean three sites among multi-site clients at the reference overall mean of 1.1). Reconciliation can slightly change the realized single-site proportion. An exclusively single-site population is supported as a deterministic case. For finding--attachment links, the maximum permitted count for each attachment is the smaller of five and the number of findings in its certification. A common negative binomial parameter is calibrated across the six groups of attachments with permitted maxima from zero to five, weighted by their populations, to target the overall mean. Sampled counts are adjusted within their respective bounds to obtain the exact configured association total. Each attachment references only distinct findings within its certification.
 
 \subsubsection{Independent random-number streams}\label{sec:generator-randomness}
 The \texttt{randomness.py} module in the dataset-generator package derives independent NumPy random-number generators from the master database and attachment seeds using \texttt{SeedSequence} and fixed numerical stream identifiers. Database streams cover clients and sites, users, certifiers, regulations and rules, certifications, findings, historical audit events and RAG data. Attachment streams cover payload generation, metadata and finding associations. Separate seed domains keep the database and attachment streams distinct even when their master seed values coincide. Stable identifiers prevent changes to unrelated streams, or the addition of another generator, from altering existing streams, supporting modular generation and debugging. Reproducibility assumes identical configuration, implementation and dependency versions; changing the batch size can change the assignment of cardinalities to individual parents.
@@ -1564,10 +1588,10 @@ Maximum & 100 (permitted) & 99.606\\
 \end{tabularx}
 \end{minipage}\par
 
-The results closely match the reference distribution. They concern numerical samples only; actual file generation, size discretization and the realized physical attachment size distribution remain pending.
+The results closely match the reference distribution. They concern numerical samples only; the subsequent physical reference-file validation and complete medium-stage size mapping are reported in Section~\ref{sec:dataset-files}.
 
 \subsubsection{Relational generation and identifier allocation}\label{sec:generator-relational}
-The eight implemented relational entities reuse the existing configuration, preflight checks, statistical utilities, bulk insertion and progress logging. Python generators stream records into bounded insertion batches and return generation statistics for later manifest construction. No additional Python dependencies are introduced by these relational generators.
+The implemented relational generators reuse the existing configuration, preflight checks, statistical utilities, bulk insertion and progress logging. Python generators stream records into bounded insertion batches and return generation statistics for later manifest construction. No additional Python dependencies were introduced by the original eight relational entity generators.
 
 \begin{minipage}{\linewidth}
 \captionof{table}{Implemented relational generation groups.}\label{tab:generator-relational-groups}
@@ -1580,6 +1604,7 @@ Clients and sites & All clients followed by all sites.\\
 Users and certifiers & Independent generators.\\
 Regulations and rules & All regulations followed by all rules.\\
 Certifications and findings & Interleaved parent and child batches.\\
+Attachments and finding--attachment links & Require certification and finding records; payloads are selected from the reference file collection.\\
 \bottomrule
 \end{tabularx}
 \end{minipage}\par
@@ -1599,8 +1624,8 @@ Certifications and findings & Interleaved parent and child batches.\\
 \node[entity] (cert) at (3.15,-3.3) {Certifications};
 \node[entity] (rule) at (6.3,-3.3) {Rules};
 \node[entity] (finding) at (3.15,-5.0) {Findings};
-\node[planned] (attachment) at (0,-5.0) {Attachments};
-\node[planned] (link) at (1.575,-6.7) {Finding--\\attachment links};
+\node[entity] (attachment) at (0,-5.0) {Attachments};
+\node[entity] (link) at (1.575,-6.7) {Finding--\\attachment links};
 \node[planned] (doc) at (9.45,-1.7) {RAG documents};
 \node[planned] (clause) at (9.45,-3.3) {RAG clauses};
 \node[planned] (embed) at (9.45,-5.0) {RAG embeddings};
@@ -1612,17 +1637,17 @@ Certifications and findings & Interleaved parent and child batches.\\
 \draw[dep] (7.85,-2.4) -| (rule.north);\fill[teal] (7.85,-2.4) circle (1.3pt);
 \draw[dep] (cert)--(finding);
 \draw[dep] (rule.south) |- (finding.east);
-\draw[future] (cert.south west) -- (attachment.north east);
-\draw[future] (finding.south) |- (link.east);
-\draw[future] (attachment.south) |- (link.west);
+\draw[dep] (cert.south west) -- (attachment.north east);
+\draw[dep] (finding.south) |- (link.east);
+\draw[dep] (attachment.south) |- (link.west);
 \draw[future] (reg)--(doc);
 \draw[future] (doc)--(clause);
 \draw[future] (clause)--(embed);
 \end{tikzpicture}
-\captionof{figure}{Record relationships at the current generator checkpoint. Arrows point from prerequisite records to dependent records; they represent generation dependencies, not a complete physical ER diagram. Solid boxes and arrows represent the eight implemented entity generators. Dashed boxes and arrows represent the documented attachment and RAG design, not completed implementation. Finding--attachment links must associate records within the same certification. Historical audit events are omitted from this diagram because their detailed generation dependencies remain pending.}\label{fig:generator-dependencies}
+\captionof{figure}{Record relationships at the current generator checkpoint. Arrows point from prerequisite records to dependent records; they represent generation dependencies, not a complete physical ER diagram. Solid boxes and arrows represent implemented relational generators, including attachments and finding--attachment links. Dashed boxes and arrows represent the documented RAG design, not completed implementation. Finding--attachment links must associate records within the same certification. Historical audit events are omitted from this diagram because their detailed generation dependencies remain pending.}\label{fig:generator-dependencies}
 \end{minipage}\par
 
-Figure~\ref{fig:generator-dependencies} complements Table~\ref{tab:generator-relational-groups}. Certifications reference a site, an inspector, a regulation and a compatible certifier. Findings reference both the certification and a rule of that certification's regulation. The diagram does not require the entire certification population to be generated before findings: the implementation interleaves their insertion batches. It will be revised as the remaining generators are implemented.
+Figure~\ref{fig:generator-dependencies} complements Table~\ref{tab:generator-relational-groups}. Certifications reference a site, an inspector, a regulation and a compatible certifier. Findings reference both the certification and a rule of that certification's regulation. The diagram does not require the entire certification population to be generated before findings: the implementation interleaves their insertion batches. Attachment records depend on certifications; their links also depend on findings of the same certification. Attachment generation uses the validated reference file collection (Section~\ref{sec:dataset-files}). The final generation-order diagram will include these dependencies.
 
 \textbf{Deterministic identifiers.} Clients receive sequential, checksum-valid synthetic Spanish company NIFs consisting of the prefix B, seven sequential digits and a calculated check digit. Uniqueness follows from the sequence without retaining previously generated identifiers. These identifiers are not checked against registered companies. Integer primary keys start at one and increase sequentially. Explicit allocation makes identifiers reproducible, permits foreign keys to be determined before insertion and avoids retrieving database-generated keys.
 
@@ -1653,7 +1678,7 @@ The generator constructs the reconciled certification and finding histograms bef
 \textbf{Interleaved generation.} Once prerequisite checks and lookup preparation are complete, each certification batch is inserted and committed, followed by its associated findings streamed into separate bounded insertion batches. The process repeats until both reconciled populations are exhausted, then synchronizes both primary-key sequences. This avoids rereading the complete certification population. Record-generation memory is bounded by the active batches, while regulatory lookup memory grows with the regulation and certifier populations.
 
 \subsubsection{Remaining generation design}\label{sec:generator-pending}
-The remaining implementation covers attachment records and payloads, conditional finding--attachment link calibration, historical audit events, RAG data, independently executable dataset validation and a JSON manifest supplemented by separate files or reproducible mappings as necessary. Figure~\ref{fig:generator-dependencies} distinguishes implemented relationships from the documented pending design; the final dependency and generation-order diagram will be updated once the generator is complete.
+The remaining implementation covers historical audit events, RAG data, independently executable dataset validation and completion of the dataset-wide JSON manifest. The attachment-specific catalogue, mapping and manifest information are implemented (Section~\ref{sec:dataset-files}). Application-side storage simulation remains a separate pending task. Figure~\ref{fig:generator-dependencies} distinguishes implemented relationships from the documented pending design; the final dependency and generation-order diagram will be updated once the generator is complete.
 
 \clearpage
 \subsubsection{Implementation and verification status}\label{sec:generator-verification-status}
@@ -1698,7 +1723,7 @@ Certifiers & 10 & & \\
 \end{tabularx}
 \end{minipage}\par
 
-Full-scale generation throughput, physical synthetic database sizes and process memory consumption remain unmeasured. No application scalability results are claimed.
+The subsequent attachment checkpoint validated all 160 reference files and generated the complete medium-stage attachment-to-file mapping (Section~\ref{sec:dataset-files}); it did not include insertion of the complete medium-stage relational population into PostgreSQL. Full-scale generation throughput, physical synthetic database sizes and process memory consumption remain unmeasured. No application scalability results are claimed.
 
 \clearpage
 \section*{References}
