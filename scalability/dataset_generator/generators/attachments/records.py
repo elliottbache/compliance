@@ -38,6 +38,7 @@ from scalability.dataset_generator.generators.attachments.catalogue import (
     load_catalogue,
     sha256_file,
 )
+from scalability.dataset_generator.manifest import attachment_manifest_mb
 from scalability.dataset_generator.randomness import AttachmentStream, attachment_rng
 from scalability.dataset_generator.sizing import estimate_database_bytes
 
@@ -274,6 +275,7 @@ def _plan_mapping(
             **sampled_quantiles,
         },
         "sampled_quantile_bin_bytes": 100_000,
+        "sampled_size_histogram": sampled_histogram.tolist(),
         "realized_size_bytes": {
             "mean": logical / count if count else None,
             "minimum": min(occupied) if occupied else None,
@@ -618,6 +620,7 @@ def _generate_attachment_records(
             "file_counts": stats["file_counts"],
             "format_counts": stats["format_counts"],
         }
+        manifest = attachment_manifest_mb(manifest, stats)
         manifest_path = directory / MANIFEST_NAME
         with manifest_path.open("x", encoding="utf-8") as file:
             json.dump(manifest, file, indent=2)

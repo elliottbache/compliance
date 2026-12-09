@@ -338,9 +338,11 @@ def test_simulated_relational_generation(config: GeneratorConfig) -> None:
     assert manifest == json.loads((directory / gen.MANIFEST_NAME).read_text())
     assert sha256_file(directory / gen.MAPPING_NAME) == manifest["mapping_sha256"]
     mapping = np.load(directory / gen.MAPPING_NAME)
-    assert manifest["physical_attachment_mb"] == (
-        sum(e.actual_size_bytes for e in catalogue.files) / 1e6
+    assert (
+        manifest["attachment_references_mb"]
+        == sum(e.actual_size_bytes for e in catalogue.files) / 1e6
     )
+    assert manifest["attachments_mb"] == 0
     assert manifest["finding_links_per_attachment"]["mean"] == 1.5
     assert len({(f, a) for f, a, _ in links}) == len(links)
     assert max(Counter(a for _, a, _ in links).values()) <= 5
@@ -383,7 +385,8 @@ def test_real_storage_generation(config: GeneratorConfig) -> None:
     config = config.model_copy(update={"storage_mode": "real", "counts": counts})
     manifest, attachments, _ = _run(config, real_fixture=True)
     directory = config.output_directory / "datasets" / config.dataset_name / "storage"
-    assert manifest["logical_mb"] == 40 * 100000 / 1e6
+    assert manifest["total_attachment_size_mb"] == 40 * 100000 / 1e6
+    assert manifest["attachments_mb"] == manifest["total_attachment_size_mb"]
     assert len(list(directory.iterdir())) == len(attachments)
     source = (
         config.output_directory / "attachments" / catalogue.nearest("txt", 100000).path

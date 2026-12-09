@@ -62,6 +62,7 @@ scalability = [
   "reportlab==4.4.9",
   "python-docx==1.2.0",
   "pypdf==5.9.0",
+  "matplotlib==3.10.8",
 ]
 
 [tool.setuptools]

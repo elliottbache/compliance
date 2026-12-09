@@ -213,3 +213,27 @@ def open_benchmark_database(tables: Iterable[Table]) -> Iterator[BenchmarkDataba
             yield BenchmarkDatabase(connection, selected)
     finally:
         engine.dispose()
+
+
+@contextmanager
+def open_benchmark_reader() -> Iterator[Connection]:
+    """Open a consistent, read-only snapshot of the designated benchmark DB.
+
+    Generation and file changes must be stopped throughout validation. No
+    emptiness requirement applies, and no sequence or schema is modified.
+    """
+    engine = create_engine(
+        _get_database_url(),
+        poolclass=NullPool,
+        hide_parameters=True,
+        connect_args={"connect_timeout": 5},
+        isolation_level="REPEATABLE READ",
+    )
+    try:
+        with engine.connect() as connection, connection.begin():
+            connection.execute(text("SET TRANSACTION READ ONLY"))
+            _verify_target(connection)
+            _verify_migrations(connection)
+            yield connection
+    finally:
+        engine.dispose()
