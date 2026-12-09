@@ -6,6 +6,7 @@
 \usepackage{amsmath,booktabs,tabularx,array,xcolor,enumitem,titlesec,fancyhdr}
 \usepackage{caption,pgfplots}
 \pgfplotsset{compat=1.18}
+\usetikzlibrary{arrows.meta,positioning}
 \captionsetup{font=small,labelfont={bf,color=navy},textfont={color=muted},justification=raggedright,singlelinecheck=false,skip=5pt,hypcap=false}
 \usepackage[hidelinks]{hyperref}
 \definecolor{navy}{HTML}{183449}
@@ -38,11 +39,14 @@
 % v0.13.0 -- Handover 02: database isolation, safety and bulk insertion.
 % v0.14.0 -- Handover 03: statistical utilities, random streams and numerical verification.
 % v0.15.0 -- Handover 04: relational entity generation, identifier allocation and verification.
+% v0.15.1 -- Editorial clarification: histogram worked example, record relationships and named implementation checkpoints.
+% v0.15.2 -- Clarify histogram planning, sampling and batch assignment; omit sampler-specific implementation details.
+% v0.15.3 -- Remove redundant quantitative histogram memory discussion.
 {\Huge\bfseries\color{teal} Backend Scalability Engineering}\par
 {\Large\color{muted} A FastAPI and PostgreSQL case study}\par
 \vspace{2pt}
 {\normalsize Elliott Bache \enspace | \enspace \href{https://github.com/elliottbache/compliance}{github.com/elliottbache/compliance}}\par
-{\small\color{muted} 8 December 2026 \enspace | \enspace Methodology and initial implementation, v0.15.0}\par
+{\small\color{muted} 9 December 2026 \enspace | \enspace Methodology and initial implementation, v0.15.3}\par
 \vspace{4pt}
 \section{Workload modelling and system requirements}
 \subsection{Context and scope}
@@ -1454,6 +1458,8 @@ Each batch executes in an independent transaction. Successful batches are commit
 \subsubsection{Statistical utilities and cardinality assignment}\label{sec:generator-statistics}
 The statistical utilities in \texttt{scalability/dataset\_generator/distributions.py} implement the distributions specified in Section~\ref{sec:dataset-cardinalities}. NumPy is the only additional numerical dependency; bisection provides the required calibration without a separate SciPy dependency.
 
+\textbf{Purpose.} The generator must produce heterogeneous relationships while meeting exact configured population counts. For example, the multinational dataset requires 231 million findings distributed across 23.1 million certifications. Assigning exactly ten findings to every certification would satisfy the totals but eliminate the variation in inspection histories. Sampling individual counts and keeping them all in memory would instead require an array proportional to the number of certifications. Both the parent and child totals are configured before generation. The generator first plans how many children each parent will receive (its relationship cardinality), without assigning those counts to specific parent identifiers. A frequency histogram stores how many parents receive each possible child count. It is an intermediate generation data structure, not merely a chart or a database table.
+
 \textbf{Numerical calibration.} For minimum and maximum cardinalities $a$ and $b$, the shifted negative binomial probabilities are calculated over $0\leq k\leq b-a$ and normalized. The common factor $p^2$ cancels in normalization, so the numerical weights are proportional to $(k+1)(1-p)^k$. Bisection adjusts $p$ until the expected cardinality matches the configured mean. With $r=2$, the limiting maximum mean is
 \[
 \mu_{\max}=a+\frac{\sum_{k=0}^{b-a} k(k+1)}{\sum_{k=0}^{b-a}(k+1)}
@@ -1461,11 +1467,54 @@ The statistical utilities in \texttt{scalability/dataset\_generator/distribution
 \]
 For nondegenerate ranges, this upper limit is approached as $p\to0^+$, not attained at strictly positive $p$. All reference means for certifications, findings, attachments, rules and RAG clauses in Table~\ref{tab:cardinalities} are attainable. Unsupported means raise an informative exception rather than altering the prescribed shape parameter. Deterministic relationships are handled separately.
 
-\textbf{Frequency histograms.} Rather than materializing an array of cardinalities for all parents, the generator samples a frequency histogram directly from a multinomial distribution. The bin for cardinality $c$ contains the number of parents with $c$ children. Histogram storage therefore depends on the permitted cardinality range rather than the parent population. For the full multinational population of 23.1 million certifications, an individual 64-bit cardinality array would occupy 184.8 MB for either relationship, compared with 408 bytes for the 51-bin findings histogram and 808 bytes for the 101-bin attachments histogram. These are calculated array payload sizes, not measured process memory; temporary arrays, Python overhead and active batches are excluded.
+\textbf{Frequency histograms.} Let $h_c$ denote the number of parents with exactly $c$ children, where $a\leq c\leq b$. The calibrated probabilities determine how likely a parent is to receive each possible child count. A single multinomial draw randomly determines how many parents receive each count, using the configured parent total and these probabilities. This is statistically equivalent to independently sampling a child count for every parent and tallying the results, but avoids storing all those individual counts. The parent count $N$ and the resulting child count $M'$ are then
+\[
+N=\sum_{c=a}^{b}h_c,\qquad M'=\sum_{c=a}^{b}c\,h_c.
+\]
+The draw guarantees the parent count, but its weighted sum $M'$ may differ from the configured child count $M$, even though calibration gives the desired expected mean $M/N$.
 
-\textbf{Exact aggregate-count reconciliation.} If the sampled histogram does not produce the configured child count, the algorithm selects an eligible cardinality bin with probability proportional to its frequency and moves one parent to the adjacent bin in the required direction. Eligibility respects the cardinality bounds. Each adjustment changes the total child count by one without changing the parent count, and the process continues until the target is reached. This is equivalent to choosing among eligible individual parents without storing them explicitly. Reconciliation modifies the sampled distribution to achieve the exact total with limited disturbance to its shape.
+\textbf{Exact aggregate-count reconciliation.} If $M'\neq M$, the algorithm selects an eligible cardinality bin with probability proportional to its frequency and moves one parent to the adjacent bin in the required direction. To increase the total, it decrements $h_c$ and increments $h_{c+1}$, with $c<b$; to decrease it, it moves one parent to $c-1$, with $c>a$. Each adjustment changes the total child count by one without changing the parent count. This is equivalent to choosing among eligible individual parents without storing them explicitly. Reconciliation modifies the sampled distribution to achieve the exact total with limited disturbance to its shape.
 
-\textbf{Batched assignment.} NumPy's multivariate hypergeometric sampler draws frequencies from the remaining histogram without replacement. The selected frequencies are expanded and shuffled within the active batch, then deducted from the remaining histogram. This assigns one cardinality to each parent, preserves the reconciled histogram and exact child count, and bounds the cardinality storage by the histogram and active batch sizes. The memory-efficient \texttt{marginals} algorithm supports populations below one billion, sufficient for the currently modelled parent populations.
+\textbf{Worked example: finding generation.} The input requirements are ten certifications and exactly twenty findings, with zero to four findings per certification (a smaller range than the actual workload). The target mean is therefore two findings per certification. For illustration, suppose the probabilities of receiving zero, one, two, three or four findings are 10\%, 20\%, 40\%, 20\% and 10\%, respectively. These illustrative probabilities have the desired mean of two but are not the actual calibrated negative binomial probabilities. Random sampling guarantees ten certifications, not twenty findings: the actual total depends on the sampled counts. Table~\ref{tab:histogram-example} shows one possible outcome, its reconciliation and the first assignment batch. These are explanatory values, not measured generator output.
+
+\begin{minipage}{\linewidth}
+\captionof{table}{Illustrative frequency histogram through generation. Each frequency is a count of certifications, not findings.}\label{tab:histogram-example}
+\small
+\begin{tabularx}{\linewidth}{Y r r r r}
+\toprule
+Findings per certification ($c$) & Sampled & Reconciled & Batch drawn & Remaining\\
+\midrule
+0 &1&1&1&0\\
+1 &3&2&1&1\\
+2 &3&4&1&3\\
+3 &2&2&1&1\\
+4 &1&1&0&1\\
+\midrule
+Certifications ($\sum h_c$) &10&10&4&6\\
+Findings ($\sum c h_c$) &19&20&6&14\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+The sampled histogram is \texttt{[1, 3, 3, 2, 1]}: one certification receives no findings, three receive one each, three receive two each, two receive three each, and one receives four. The planned child count is therefore $0(1)+1(3)+2(3)+3(2)+4(1)=19$, one fewer than required. No findings have been inserted yet. In this example, reconciliation moves one certification from the one-finding bin to the two-finding bin. There are still ten certifications, but now exactly twenty findings. The reconciled histogram is the array \texttt{[1, 2, 4, 2, 1]}. It specifies the population frequencies but does not yet associate any count with a particular certification identifier.
+
+\textbf{Batched assignment.} For each batch, cardinalities are randomly selected from the remaining histogram and assigned to specific parent records. The corresponding histogram frequencies are decremented so that each planned occurrence can be assigned only once. For example, selecting a count of zero uses up the only zero-finding occurrence in the reconciled histogram; no subsequent certification can receive zero findings. Only the cardinalities required for the current batch are expanded into individual values and shuffled in memory. The prescribed reconciled distribution and exact aggregate record counts are thus preserved.
+
+\begin{minipage}{\linewidth}
+\centering
+\begin{tikzpicture}[font=\small, >=Latex, node distance=6mm, stage/.style={draw=teal,fill=pale,rounded corners=2pt,align=center,minimum width=0.82\linewidth,minimum height=8mm}]
+\node[stage] (hist) {Reconciled histogram: \texttt{[1, 2, 4, 2, 1]} \\ 10 certifications, 20 findings};
+\node[stage,below=of hist] (draw) {Randomly select four cardinalities \\ Batch frequencies: \texttt{[1, 1, 1, 1, 0]}};
+\node[stage,below=of draw] (assign) {Expand and shuffle: \texttt{[2, 0, 3, 1]} \\ Certifications 1--4 receive 2, 0, 3 and 1 findings};
+\node[stage,below=of assign] (remain) {Remaining histogram: \texttt{[0, 1, 3, 1, 1]} \\ 6 certifications, 14 findings; repeat for subsequent batches};
+\draw[->,teal,thick] (hist)--(draw);
+\draw[->,teal,thick] (draw)--(assign);
+\draw[->,teal,thick] (assign)--(remain);
+\end{tikzpicture}
+\captionof{figure}{Illustrative assignment of a reconciled histogram to specific parent records. The remaining frequencies, rather than all individual assignments, are retained between batches.}\label{fig:histogram-assignment}
+\end{minipage}\par
+
+The four certifications in Figure~\ref{fig:histogram-assignment} receive six findings in total. The generator can stream those child records with the corresponding certification identifiers into bounded insertion batches and discard the assigned cardinalities when no longer needed. Repeating the process until all bins are empty preserves every reconciled frequency and guarantees the configured totals upon successful completion. The same mechanism supports the other variable parent--child relationships; it determines counts, not the selection of other foreign keys or the contents of records.
 
 \textbf{Special distributions.} Sites per client use an initial 95\% single-site probability and a shifted, truncated negative binomial distribution for the remaining clients (mean three sites among multi-site clients at the reference overall mean of 1.1). Reconciliation can slightly change the realized single-site proportion. An exclusively single-site population is supported as a deterministic case. Conditional finding--attachment link calibration remains pending until attachment record generation, since the permissible links depend on available findings within each certification.
 
@@ -1518,7 +1567,7 @@ Maximum & 100 (permitted) & 99.606\\
 The results closely match the reference distribution. They concern numerical samples only; actual file generation, size discretization and the realized physical attachment size distribution remain pending.
 
 \subsubsection{Relational generation and identifier allocation}\label{sec:generator-relational}
-The eight implemented relational entities reuse the existing configuration, preflight checks, statistical utilities, bulk insertion and progress logging. Python generators stream records into bounded insertion batches and return generation statistics for later manifest construction. No additional Python dependencies are introduced in Steps 5--8.
+The eight implemented relational entities reuse the existing configuration, preflight checks, statistical utilities, bulk insertion and progress logging. Python generators stream records into bounded insertion batches and return generation statistics for later manifest construction. No additional Python dependencies are introduced by these relational generators.
 
 \begin{minipage}{\linewidth}
 \captionof{table}{Implemented relational generation groups.}\label{tab:generator-relational-groups}
@@ -1534,6 +1583,46 @@ Certifications and findings & Interleaved parent and child batches.\\
 \bottomrule
 \end{tabularx}
 \end{minipage}\par
+
+\clearpage
+\begin{minipage}{\linewidth}
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\small,>=Latex,
+ entity/.style={draw=teal,fill=pale,rounded corners=2pt,align=center,minimum width=2.65cm,minimum height=0.85cm},
+ planned/.style={entity,draw=muted,dashed,fill=white},
+ dep/.style={->,thick,draw=teal}, future/.style={->,thick,dashed,draw=muted}]
+\node[entity] (client) at (0,0) {Clients};
+\node[entity] (site) at (0,-1.7) {Sites};
+\node[entity] (user) at (3.15,0) {Users\\(inspectors)};
+\node[entity] (certifier) at (6.3,0) {Certifiers};
+\node[entity] (reg) at (9.45,0) {Regulations};
+\node[entity] (cert) at (3.15,-3.3) {Certifications};
+\node[entity] (rule) at (6.3,-3.3) {Rules};
+\node[entity] (finding) at (3.15,-5.0) {Findings};
+\node[planned] (attachment) at (0,-5.0) {Attachments};
+\node[planned] (link) at (1.575,-6.7) {Finding--\\attachment links};
+\node[planned] (doc) at (9.45,-1.7) {RAG documents};
+\node[planned] (clause) at (9.45,-3.3) {RAG clauses};
+\node[planned] (embed) at (9.45,-5.0) {RAG embeddings};
+\draw[dep] (client)--(site);
+\draw[dep] (site.south) |- (cert.west);
+\draw[dep] (user)--(cert);
+\draw[dep] (certifier.south) -- (6.3,-1.15) -| ([xshift=6mm]cert.north);
+\draw[dep] (reg.south west) -- (7.85,-1.9) -- (7.85,-2.4) -- (4.72,-2.4) |- (cert.east);
+\draw[dep] (7.85,-2.4) -| (rule.north);\fill[teal] (7.85,-2.4) circle (1.3pt);
+\draw[dep] (cert)--(finding);
+\draw[dep] (rule.south) |- (finding.east);
+\draw[future] (cert.south west) -- (attachment.north east);
+\draw[future] (finding.south) |- (link.east);
+\draw[future] (attachment.south) |- (link.west);
+\draw[future] (reg)--(doc);
+\draw[future] (doc)--(clause);
+\draw[future] (clause)--(embed);
+\end{tikzpicture}
+\captionof{figure}{Record relationships at the current generator checkpoint. Arrows point from prerequisite records to dependent records; they represent generation dependencies, not a complete physical ER diagram. Solid boxes and arrows represent the eight implemented entity generators. Dashed boxes and arrows represent the documented attachment and RAG design, not completed implementation. Finding--attachment links must associate records within the same certification. Historical audit events are omitted from this diagram because their detailed generation dependencies remain pending.}\label{fig:generator-dependencies}
+\end{minipage}\par
+
+Figure~\ref{fig:generator-dependencies} complements Table~\ref{tab:generator-relational-groups}. Certifications reference a site, an inspector, a regulation and a compatible certifier. Findings reference both the certification and a rule of that certification's regulation. The diagram does not require the entire certification population to be generated before findings: the implementation interleaves their insertion batches. It will be revised as the remaining generators are implemented.
 
 \textbf{Deterministic identifiers.} Clients receive sequential, checksum-valid synthetic Spanish company NIFs consisting of the prefix B, seven sequential digits and a calculated check digit. Uniqueness follows from the sequence without retaining previously generated identifiers. These identifiers are not checked against registered companies. Integer primary keys start at one and increase sequentially. Explicit allocation makes identifiers reproducible, permits foreign keys to be determined before insertion and avoids retrieving database-generated keys.
 
@@ -1564,16 +1653,16 @@ The generator constructs the reconciled certification and finding histograms bef
 \textbf{Interleaved generation.} Once prerequisite checks and lookup preparation are complete, each certification batch is inserted and committed, followed by its associated findings streamed into separate bounded insertion batches. The process repeats until both reconciled populations are exhausted, then synchronizes both primary-key sequences. This avoids rereading the complete certification population. Record-generation memory is bounded by the active batches, while regulatory lookup memory grows with the regulation and certifier populations.
 
 \subsubsection{Remaining generation design}\label{sec:generator-pending}
-The remaining implementation covers attachment records and payloads, conditional finding--attachment link calibration, historical audit events, RAG data, independently executable dataset validation and a JSON manifest supplemented by separate files or reproducible mappings as necessary. The entity dependency and generation-order diagram remains deferred until the generator is complete, when it can reflect the actual implementation.
+The remaining implementation covers attachment records and payloads, conditional finding--attachment link calibration, historical audit events, RAG data, independently executable dataset validation and a JSON manifest supplemented by separate files or reproducible mappings as necessary. Figure~\ref{fig:generator-dependencies} distinguishes implemented relationships from the documented pending design; the final dependency and generation-order diagram will be updated once the generator is complete.
 
 \clearpage
 \subsubsection{Implementation and verification status}\label{sec:generator-verification-status}
 \begin{minipage}{\linewidth}
-\captionof{table}{Cumulative dataset-generator implementation and verification status after Step 8.}\label{tab:generator-checkpoint-01}
+\captionof{table}{Cumulative dataset-generator implementation and verification status through certification and finding generation.}\label{tab:generator-checkpoint-01}
 \small
 \begin{tabularx}{\linewidth}{>{\bfseries}p{0.29\linewidth} Y r}
 \toprule
-Development step & Implemented functionality & Tests passed\\
+Implementation area & Implemented functionality & Tests passed\\
 \midrule
 Package integration & Executable Python package and command-line interface. & 3\\
 Configuration and estimation & YAML loading, Pydantic validation, target relationship means, capacity estimation and four configuration files. & 43\\
@@ -1589,9 +1678,9 @@ Total & Reported automated pytest results in an isolated Python environment. & 2
 \end{tabularx}
 \end{minipage}\par
 
-Step 3 uses SQLite transaction tests and mocked PostgreSQL safety checks. Step 4 adds 50 statistical utility tests and seven independent-stream tests using Python 3.13 and NumPy 2.3.5. Steps 5--8 add 70 tests, including identifier uniqueness, cardinalities, relationship compatibility, bounded batches, roles and password verification, temporal and archive consistency, reproducibility, prerequisite validation, insertion failure handling and sequence synchronization. Isolated persistence tests use SQLite with equivalent application model definitions; PostgreSQL-specific sequence operations are mocked.
+Database-interface verification uses SQLite transaction tests and mocked PostgreSQL safety checks. Statistical verification adds 50 statistical utility tests and seven independent-stream tests using Python 3.13 and NumPy 2.3.5. The four relational generation groups add 70 tests, including identifier uniqueness, cardinalities, relationship compatibility, bounded batches, roles and password verification, temporal and archive consistency, reproducibility, prerequisite validation, insertion failure handling and sequence synchronization. Isolated persistence tests use SQLite with equivalent application model definitions; PostgreSQL-specific sequence operations are mocked.
 
-The developer reports completion of the local Step 8 checklist, including generation and persisted-record verification. Exact local PostgreSQL outputs and migration execution evidence are not supplied. Table~\ref{tab:generator-development-counts} records the configured development targets, not independently captured database measurements.
+The developer reports completion of the local certification and finding generation checklist, including generation and persisted-record verification. Exact local PostgreSQL outputs and migration execution evidence are not supplied. Table~\ref{tab:generator-development-counts} records the configured development targets, not independently captured database measurements.
 
 \begin{minipage}{\linewidth}
 \captionof{table}{Configured development dataset relational populations.}\label{tab:generator-development-counts}
