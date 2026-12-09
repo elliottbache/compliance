@@ -119,7 +119,7 @@ def build_cardinality_histogram(
     """Sample and reconcile a relationship using fixed case study bounds.
 
     Finding links need certification-specific capacity and are handled
-    separately when implementing attachment generation.
+    separately by conditional_link_histograms().
     """
     if relationship not in RELATIONSHIPS:
         raise ValueError(f"Unknown relationship: {relationship}")
@@ -225,3 +225,65 @@ def histogram_statistics(
             rank = (percentile * parents + 99) // 100
             result[f"p{percentile}"] = minimum + int(np.searchsorted(cumulative, rank))
     return result
+
+
+def conditional_link_histograms(
+    capacity_counts: IntArray, target_total: int, rng: Generator
+) -> IntArray:
+    """Calibrate one r=2 NB parameter across capacities 0-5, then reconcile.
+
+    Row c contains the frequencies of 0..c links for attachments with cap c.
+    Corrections select eligible attachments uniformly across all categories.
+    """
+    if (
+        capacity_counts.shape != (6,)
+        or not np.issubdtype(capacity_counts.dtype, np.integer)
+        or np.any(capacity_counts < 0)
+    ):
+        raise ValueError("Expected six nonnegative integer capacity counts")
+    n = int(capacity_counts.sum())
+    k = np.arange(6, dtype=np.int64)
+    capacity = int(capacity_counts @ k)
+    if target_total < 0 or target_total > capacity:
+        raise ValueError("Finding links exceed available capacity")
+    hist = np.zeros((6, 6), dtype=np.int64)
+    if target_total == 0:
+        hist[:, 0] = capacity_counts
+        return hist
+    if 3 * target_total >= 2 * capacity:
+        raise ValueError("Finding-link mean exceeds attainable truncated NB range")
+    target_mean = target_total / n
+    low, high = 0.0, 1.0
+    probabilities: list[FloatArray] = []
+    for _ in range(64):
+        p = (low + high) / 2
+        probabilities = []
+        mean = 0.0
+        for c in range(6):
+            values = k[: c + 1]
+            weights = (values + 1) * (1 - p) ** values
+            probs = weights / weights.sum()
+            probabilities.append(probs)
+            mean += int(capacity_counts[c]) / n * float(values @ probs)
+        if abs(mean - target_mean) <= 1e-12:
+            break
+        if mean > target_mean:
+            low = p
+        else:
+            high = p
+    for c, probs in enumerate(probabilities):
+        hist[c, : c + 1] = rng.multinomial(int(capacity_counts[c]), probs)
+    delta = target_total - int(hist.sum(axis=0) @ k)
+    direction = 1 if delta > 0 else -1
+    eligible = [
+        (c, j) for c in range(6) for j in range(c + 1) if 0 <= j + direction <= c
+    ]
+    for _ in range(abs(delta)):
+        cumulative = np.cumsum([hist[c, j] for c, j in eligible])
+        index = int(
+            np.searchsorted(cumulative, rng.integers(int(cumulative[-1])), side="right")
+        )
+        c, j = eligible[index]
+        hist[c, j] -= 1
+        hist[c, j + direction] += 1
+    return hist
