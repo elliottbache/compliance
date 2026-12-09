@@ -37,11 +37,12 @@
 % v0.12.0 -- Handover 01: package integration, configuration and capacity estimation.
 % v0.13.0 -- Handover 02: database isolation, safety and bulk insertion.
 % v0.14.0 -- Handover 03: statistical utilities, random streams and numerical verification.
+% v0.15.0 -- Handover 04: relational entity generation, identifier allocation and verification.
 {\Huge\bfseries\color{teal} Backend Scalability Engineering}\par
 {\Large\color{muted} A FastAPI and PostgreSQL case study}\par
 \vspace{2pt}
 {\normalsize Elliott Bache \enspace | \enspace \href{https://github.com/elliottbache/compliance}{github.com/elliottbache/compliance}}\par
-{\small\color{muted} 8 December 2026 \enspace | \enspace Methodology and initial implementation, v0.14.0}\par
+{\small\color{muted} 8 December 2026 \enspace | \enspace Methodology and initial implementation, v0.15.0}\par
 \vspace{4pt}
 \section{Workload modelling and system requirements}
 \subsection{Context and scope}
@@ -960,9 +961,9 @@ Embeddings per clause &1&1&1\\
 Sites per client use a predominantly single-site population with a shifted negative binomial tail for multi-site clients, calibrated to the configured overall mean (1.1 at full theoretical scale). Certifications are assigned approximately uniformly across inspectors (462 per inspector over seven years at full target scale). Findings and attachments are generated independently conditional on certification. Links are subsequently constrained by the number of available distinct findings in the same certification; the mean link count is calibrated after applying this restriction. Each finding references a rule from the certification's regulation. Each certification references a regulation and a certifier selected from that regulation's assigned pool. The pool is a generator-side selection constraint, not a persisted business constraint. No artificial duplication of an association is used to meet a target count.
 
 \subsubsection{Temporal distribution and archive state}\label{sec:dataset-temporal}
-All timestamps are relative to a configurable fixed reference date. Clients and sites are assumed to exist at the beginning of the seven-year retention period; progressive organizational growth is not modelled. Certification dates are distributed uniformly across the period. Attachment timestamps respect their certification chronology. Certifications in the last two weeks are open; older certifications are closed. Findings belong to certifications from the corresponding period. Closed certifications have a synthetic result mix of 95\% Pass and 5\% Fail.
+All timestamps use a fixed reference date. Clients and sites are assumed to exist at the beginning of the seven-year retention period; progressive growth is not modelled. Certification dates are uniform over the period, with the final two weeks open and older certifications closed (95\% Pass, 5\% Fail), resolved 14 days after inspection. Findings inherit their certification's state; attachment timestamps respect its chronology.
 
-Certifications, findings and attachments from the oldest year are archived. The first 10\% of generated clients and sites are archived independently of their inspection dates, so archived parents may have recent inspection history. All archive timestamps use the fixed reference date. Regulations, rules, certifiers and users are not archived in the initial dataset. Historical audit events use a common representative timestamp. These choices represent deterministic synthetic states, not actual retention or archive policies.
+Certifications, findings and attachments from the oldest year are archived. The first 10\% of clients and sites are archived independently of their inspection dates, allowing recent inspection history under archived parents. Archive timestamps use the reference date. Regulations, rules, certifiers and users remain unarchived; historical audit events use a common timestamp. These are synthetic states, not actual retention or archive policies.
 
 \clearpage
 \begin{minipage}{\linewidth}
@@ -1029,7 +1030,7 @@ The illustrations refer to the full theoretical target counts in Table~\ref{tab:
 
 \clearpage
 \subsubsection{Record contents}\label{sec:dataset-content}
-The bulk dataset uses constraint-valid synthetic content rather than realistic narratives. Text lengths and data types should be representative of the existing records; required uniqueness and business relationships must be preserved. A separate small semantically realistic dataset will be prepared for AI-provider calibration, not for bulk performance experiments.
+The bulk dataset uses constraint-valid synthetic content with representative text lengths and data types, required uniqueness and valid business relationships. Regulatory and finding descriptions use semantically compatible templates, as described in Section~\ref{sec:generator-certifications-findings}. A separate small semantically realistic dataset will be prepared for AI-provider calibration, not for bulk performance experiments.
 
 \begin{minipage}{\linewidth}
 \captionof{table}{Synthetic payload and relationship construction.}\label{tab:synthetic-content}
@@ -1043,9 +1044,9 @@ Sites & Distinct representative addresses and valid client references.\\
 Users & Unique login identities; common test-only password stored as a hash; active accounts with roles and assignments; separate administrator.\\
 Certifiers & Unique synthetic names and representative filler fields.\\
 Regulations & Unique identifiers where required, filler titles and descriptions.\\
-Rules & Valid regulation reference, representative identifiers and filler descriptions.\\
+Rules & Valid regulation reference, representative identifiers and regulatory description templates.\\
 Certifications & Valid site, inspector, regulation and compatible certifier; dates and result according to the temporal model.\\
-Findings & Valid certification and corresponding regulation rule; representative text and archive state.\\
+Findings & Valid certification and corresponding regulation rule; subject-compatible description templates and archive state.\\
 Attachments & Metadata matching actual payload type and size; valid certification, optional compatible finding links; representative repeated descriptive metadata.\\
 Finding links & Distinct randomly selected findings belonging to the same certification.\\
 Audit events & Representative repeated historical event content, varying keys and other constrained fields as necessary.\\
@@ -1155,9 +1156,9 @@ Exact expected field values and page contents &Yes&No\\
 
 \clearpage
 \subsubsection{Reproducibility and dataset restoration}\label{sec:dataset-reproducibility}
-The methodology uses configurable independent random seeds for database generation, attachment generation, workload record and identity selection, inter-arrival jitter, mixed category selection, long-duration burst scheduling, and simulated AI provider latency and failures. The same seeds are reused for architecture comparisons. Dataset reproducibility assumes identical configuration (including batch sizes), implementation and dependency versions; independent generator streams are described in Section~\ref{sec:generator-randomness}. Identical seeds reproduce the intended workload, not necessarily execution order, transaction interleaving or timing on a concurrent system.
+Independent configurable seeds govern database and attachment generation, workload record and identity selection, inter-arrival jitter, mixed category selection, burst scheduling and simulated AI provider behaviour. Architecture comparisons reuse the same seeds. Dataset reproducibility assumes identical configuration (including batch sizes), implementation and dependency versions (Section~\ref{sec:generator-randomness}); equivalent datasets need not be byte-identical (e.g., salted password hashes). Concurrent execution order and timing can differ.
 
-Before each independent benchmark execution, the initial database and attachment storage state is restored, residual processing state and temporary files are cleared, and applicable caches are reset. The standard stabilization procedure follows. Restoration occurs after post-test correctness verification and outside measurement.
+Before each independent test, database and attachment storage state are restored, residual processing state and temporary files cleared, and applicable caches reset. Restoration follows post-test verification and precedes stabilization.
 
 The dataset manifest contains the following fields:
 \begin{itemize}
@@ -1190,9 +1191,9 @@ Safety & Generation is restricted to an isolated, explicitly designated benchmar
 \end{tabularx}
 \end{minipage}\par
 
-The generator is a purpose-built benchmarking tool rather than a general-purpose data generation framework. Distribution shape parameters, relationship bounds, temporal assumptions, archive proportions and attachment distributions are fixed by the methodology. Relationship means follow from the configured entity counts, as described in Section~\ref{sec:dataset-cardinalities}. This limits configuration complexity and validation effort without restricting the choice of experimental dataset composition.
+The purpose-built generator fixes distribution parameters, relationship bounds, temporal assumptions, archive proportions and attachment distributions. Relationship means follow from configured counts (Section~\ref{sec:dataset-cardinalities}), limiting configuration complexity without restricting experimental composition.
 
-The generator bypasses the API and service layers for efficiency, using the same SQLAlchemy models as the application and preserving applicable application-level constraints. Database provisioning, schema migration and destructive reset operations remain outside the generator's responsibilities. Generation requires exclusive access to the benchmark database, and incomplete datasets are not eligible for benchmarking. Section~\ref{sec:generator-implementation} describes the implementation and its verification status.
+The generator bypasses API and service layers using the application's SQLAlchemy models while preserving applicable constraints. Provisioning, migration and destructive reset are separate operations. Generation requires exclusive database access; incomplete datasets are ineligible for benchmarking. Implementation and verification are described in Section~\ref{sec:generator-implementation}.
 
 \clearpage
 \subsection{Benchmarking and observability tools}
@@ -1325,7 +1326,7 @@ When the prescribed workload cannot be reproduced because of a load-generator li
 
 \clearpage
 \subsection{Methodological limitations}\label{sec:method-limitations}
-Table~\ref{tab:method-limitations} summarizes the principal limitations of the experimental design. These delimit the interpretation of results rather than alter the acceptance criteria.
+Tables~\ref{tab:method-limitations} and~\ref{tab:relational-limitations} summarize the principal limitations of the experimental design and the implemented relational data model. These delimit the interpretation of results rather than alter the acceptance criteria.
 
 \begin{minipage}{\linewidth}
 \captionof{table}{Summary of methodological limitations and implications for interpretation.}\label{tab:method-limitations}
@@ -1357,12 +1358,30 @@ Selected failure scenarios & Isolated, finite fault experiments do not establish
 
 
 \clearpage
+\begin{minipage}{\linewidth}
+\captionof{table}{Additional limitations of the implemented synthetic relational dataset.}\label{tab:relational-limitations}
+\small
+\begin{tabularx}{\linewidth}{>{\bfseries}p{0.25\linewidth} Y}
+\toprule
+Limitation & Implication for interpretation\\
+\midrule
+Simplified archive states & Independent client and site archive assignments allow archived parents to have recent, individually unarchived certifications. This reduces lifecycle realism and may affect archive-related query selectivity.\\
+Fixed resolution duration & Closed certifications are resolved exactly 14 days after inspection; variability in resolution duration is not represented.\\
+Limited textual diversity & Repeated, subject-compatible rule and finding templates do not reproduce real linguistic diversity, token distributions or compression characteristics.\\
+Synthetic identifiers and addresses & Deterministic identifiers and geographically uniform addresses do not reproduce all real-world data distributions.\\
+Shared synthetic password hash & Authentication exercises the actual password verification algorithm but not a population of independently salted account hashes.\\
+Preliminary rule storage estimate & Longer implemented rule descriptions are not reflected in the original mean row-size estimate. Actual physical storage remains to be measured.\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+\clearpage
 \fancyhead[R]{\small\color{muted} Benchmarking infrastructure}
 \section{Benchmarking infrastructure implementation}
 \label{sec:benchmark-infrastructure-implementation}
 \subsection{Synthetic dataset generator}
 \label{sec:generator-implementation}
-The initial implementation establishes the generator's Python package, configuration, capacity estimation, database interface and statistical utilities. The generator is independently versioned, initially as v0.1.0. Entity and attachment payload generation remain pending.
+The implementation establishes the generator's Python package, configuration, capacity estimation, database interface and statistical utilities, together with generation of the eight core relational entities. The generator is independently versioned, initially as v0.1.0. Attachment records and payloads, historical audit events, RAG data and complete dataset validation remain pending.
 
 \subsubsection{Package integration}
 The generator is implemented as a standalone Python command-line tool in the repository's root-level \texttt{scalability/dataset\_generator/} package, separate from the production backend. This isolates experimental dependencies, separates the system under evaluation from its evaluation tools, and avoids unnecessary changes to production packaging and deployment.
@@ -1384,7 +1403,7 @@ Initial configuration validation covers:
 \end{itemize}
 Statistical calibration rejects unattainable means as described in Section~\ref{sec:generator-statistics}. Complete conditional relationship feasibility remains to be validated as the corresponding entity generators are implemented.
 
-The implemented estimator applies the row-size measurements and planning multiplier in Section~\ref{sec:dataset-dimensions}. Its outputs reproduce the physical database planning estimates in Table~\ref{tab:dataset-capacity}. Exceeding the estimated database allocation produces a warning; the tool does not automatically resize the dataset. The estimates remain unvalidated against physical synthetic datasets.
+The implemented estimator applies the row-size measurements and planning multiplier in Section~\ref{sec:dataset-dimensions}. Its outputs reproduce the physical database planning estimates in Table~\ref{tab:dataset-capacity}. Exceeding the estimated database allocation produces a warning; the tool does not automatically resize the dataset. The estimates remain unvalidated against physical synthetic datasets. The implemented rule descriptions are longer than those represented by the original 111-byte mean rule row size; the estimate is not recalibrated at this checkpoint.
 
 \clearpage
 \subsubsection{Database isolation and connectivity}\label{sec:generator-database-isolation}
@@ -1498,18 +1517,59 @@ Maximum & 100 (permitted) & 99.606\\
 
 The results closely match the reference distribution. They concern numerical samples only; actual file generation, size discretization and the realized physical attachment size distribution remain pending.
 
-\subsubsection{Remaining generation design}\label{sec:generator-pending}
-The following decisions have been approved but are not yet implemented:
-\begin{itemize}
-\item Modular generation ordered by entity dependencies, using the database interface described above.
-\item Independently executable dataset validation and a JSON manifest, supplemented by separate files or reproducible mappings where necessary.
-\item Entity and attachment payload generation, including conditional finding--attachment link calibration.
-\end{itemize}
-The entity dependency and generation-order diagram remains deferred until the generator is complete, when it can reflect the actual implementation.
+\subsubsection{Relational generation and identifier allocation}\label{sec:generator-relational}
+The eight implemented relational entities reuse the existing configuration, preflight checks, statistical utilities, bulk insertion and progress logging. Python generators stream records into bounded insertion batches and return generation statistics for later manifest construction. No additional Python dependencies are introduced in Steps 5--8.
 
+\begin{minipage}{\linewidth}
+\captionof{table}{Implemented relational generation groups.}\label{tab:generator-relational-groups}
+\small
+\begin{tabularx}{\linewidth}{>{\bfseries}p{0.40\linewidth} Y}
+\toprule
+Entity group & Generation strategy\\
+\midrule
+Clients and sites & All clients followed by all sites.\\
+Users and certifiers & Independent generators.\\
+Regulations and rules & All regulations followed by all rules.\\
+Certifications and findings & Interleaved parent and child batches.\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+\textbf{Deterministic identifiers.} Clients receive sequential, checksum-valid synthetic Spanish company NIFs consisting of the prefix B, seven sequential digits and a calculated check digit. Uniqueness follows from the sequence without retaining previously generated identifiers. These identifiers are not checked against registered companies. Integer primary keys start at one and increase sequentially. Explicit allocation makes identifiers reproducible, permits foreign keys to be determined before insertion and avoids retrieving database-generated keys.
+
+\textbf{Sequence synchronization.} Explicit key insertion does not advance PostgreSQL sequences. The database interface dynamically identifies the associated sequence and synchronizes it with the maximum persisted primary key using \texttt{setval()} after successful generation of the corresponding group. This avoids key collisions in later application inserts. Sequence changes do not follow the same transactional rollback semantics as ordinary record changes.
+
+\subsubsection{Clients, sites, users and certifiers}\label{sec:generator-clients-users}
+\textbf{Clients and sites.} After client insertion, the generator reconstructs client NIFs deterministically and assigns site counts using the reconciled histogram. Site identifiers are grouped by client. Names, contact details and addresses use deterministic filler, including distinct street names in a common city and postal code. The first 10\% of each population is archived independently, rounding down to whole records; archive timestamps use midnight UTC on the reference date. Neither model contains a creation timestamp.
+
+\textbf{Users and certifiers.} Users receive sequential identifiers in administrator, inspector, reviewer and viewer order, so the inspector identifier range is directly calculable. One administrator and the configured inspector population are followed by reviewers and viewers in the approved 3:1 ratio; reviewer counts are rounded to the nearest integer, with ties rounded up, and viewers receive the remainder. All users are active and their creation timestamps correspond to the start of the retention period. Certifiers receive sequential identifiers and unique synthetic names and remain unarchived.
+
+The application's Argon2 helper hashes the common test-only password once per dataset, reusing the hash for all synthetic users. This avoids up to 85,000 expensive hashing operations while preserving actual password verification in authentication tests. Shared hashes are restricted to the isolated synthetic dataset. Random salts mean independently generated datasets can contain different hashes despite equivalent credentials.
+
+\subsubsection{Regulations and rules}\label{sec:generator-regulations-rules}
+Regulations are inserted before rules, using the existing cardinality histogram mechanism. Rule identifiers form contiguous ranges per regulation; zero-padded local rule indices preserve numerical order under lexicographical sorting. Regulation publication dates correspond to the beginning of the retention period, and neither regulations nor rules are archived.
+
+Six deterministic regulatory description templates cover equipment inspection, installation inventories, emergency access, measuring instrument calibration, maintenance activities and inspection reporting. Each four-sentence template is selected from the rule identifier. Reported template lengths range from 412 to 445 characters, averaging 429.3 characters. Longer descriptions better represent regulatory requirements than short placeholders; their storage impact is not yet measured (Table~\ref{tab:relational-limitations}).
+
+\subsubsection{Certifications and findings}\label{sec:generator-certifications-findings}
+The generator constructs the reconciled certification and finding histograms before insertion. Certification identifiers are grouped by site, and finding identifiers by certification. Aggregate prerequisite queries validate entity counts, identifier ranges, active inspector assignments and contiguous rule ranges. A transactional read method in the database interface retrieves each regulation's minimum and maximum rule identifiers and rule count, avoiding retrieval of millions of rule records or a query for every finding.
+
+\textbf{Inspector, regulation and certifier assignment.} Inspectors and regulations are selected uniformly at random. At the full reference scales the expected workload is 462 certifications per inspector over seven years, with natural variation around this mean. Each regulation receives a randomly selected pool of distinct compatible certifiers, representing 30\% of the configured certifier population, rounded to the nearest integer with at least one where certifications are required. The certifier is selected uniformly from the corresponding pool. Compact NumPy 32-bit integer arrays require approximately 24 MB of numerical payload at the full multinational scale ($100{,}000\times60\times4$ bytes), not a measured total process-memory value. No separate database association table is introduced.
+
+\clearpage
+\textbf{Temporal and relationship consistency.} Inspection dates are uniform over the retention interval, excluding the reference date. Certifications in the final 14 days remain open with null result and resolution date; older records follow the result mix and fixed resolution duration in Section~\ref{sec:dataset-temporal}. Findings inherit the certification's archive and open/closed state. Each finding references a randomly selected rule from its certification's regulation, explicitly enforcing compatibility not explicitly enforced by the inspected finding creation service. Multiple findings may refer to the same rule.
+
+\textbf{Semantic consistency.} Eighteen two-sentence finding templates, three per regulatory subject, are selected using the corresponding rule identifier and a seeded random choice. This improves the representativeness of inspection histories and AI inputs without additional queries or persistent mappings, provided the deterministic template ordering remains consistent. It does not establish semantic retrieval quality with synthetic stored embeddings; the separate realistic calibration dataset remains necessary.
+
+\textbf{Interleaved generation.} Once prerequisite checks and lookup preparation are complete, each certification batch is inserted and committed, followed by its associated findings streamed into separate bounded insertion batches. The process repeats until both reconciled populations are exhausted, then synchronizes both primary-key sequences. This avoids rereading the complete certification population. Record-generation memory is bounded by the active batches, while regulatory lookup memory grows with the regulation and certifier populations.
+
+\subsubsection{Remaining generation design}\label{sec:generator-pending}
+The remaining implementation covers attachment records and payloads, conditional finding--attachment link calibration, historical audit events, RAG data, independently executable dataset validation and a JSON manifest supplemented by separate files or reproducible mappings as necessary. The entity dependency and generation-order diagram remains deferred until the generator is complete, when it can reflect the actual implementation.
+
+\clearpage
 \subsubsection{Implementation and verification status}\label{sec:generator-verification-status}
 \begin{minipage}{\linewidth}
-\captionof{table}{Cumulative dataset-generator implementation and verification status after Step 4.}\label{tab:generator-checkpoint-01}
+\captionof{table}{Cumulative dataset-generator implementation and verification status after Step 8.}\label{tab:generator-checkpoint-01}
 \small
 \begin{tabularx}{\linewidth}{>{\bfseries}p{0.29\linewidth} Y r}
 \toprule
@@ -1517,15 +1577,39 @@ Development step & Implemented functionality & Tests passed\\
 \midrule
 Package integration & Executable Python package and command-line interface. & 3\\
 Configuration and estimation & YAML loading, Pydantic validation, target relationship means, capacity estimation and four configuration files. & 43\\
-Database interface & Connection validation, database identity and privilege checks, migration and table checks, transaction handling and resource cleanup. & 33\\
+Database interface & Connection validation, identity and privilege checks, migration and table checks, transaction handling and resource cleanup. & 33\\
 Statistical utilities & Numerical calibration, histogram reconciliation, batched assignment, attachment size sampling and independent random streams. & 57\\
+Clients and sites & Deterministic identifiers, exact counts, cardinalities, archive states and bounded insertion. & 23\\
+Users and certifiers & Roles, deterministic identities, password verification and certifier generation. & 15\\
+Regulations and rules & Contiguous identifiers, bounded cardinalities and regulatory templates. & 11\\
+Certifications and findings & Prerequisite validation, compatible relationships, temporal and semantic consistency, and interleaved insertion. & 21\\
 \midrule
-Total & Reported automated pytest results in an isolated Python environment. & 136\\
+Total & Reported automated pytest results in an isolated Python environment. & 206\\
 \bottomrule
 \end{tabularx}
 \end{minipage}\par
 
-Step 3 uses SQLite transaction tests and mocked PostgreSQL safety checks. Step 4 adds 50 statistical utility tests and seven independent-stream tests using Python 3.13 and NumPy 2.3.5, without live database operations. Live PostgreSQL integration, application migration execution and integration with the developer's exact environment and repository remain unconfirmed. No database rows or attachment payloads have been generated; generation performance, process resource consumption and physical dataset sizes remain unmeasured.
+Step 3 uses SQLite transaction tests and mocked PostgreSQL safety checks. Step 4 adds 50 statistical utility tests and seven independent-stream tests using Python 3.13 and NumPy 2.3.5. Steps 5--8 add 70 tests, including identifier uniqueness, cardinalities, relationship compatibility, bounded batches, roles and password verification, temporal and archive consistency, reproducibility, prerequisite validation, insertion failure handling and sequence synchronization. Isolated persistence tests use SQLite with equivalent application model definitions; PostgreSQL-specific sequence operations are mocked.
+
+The developer reports completion of the local Step 8 checklist, including generation and persisted-record verification. Exact local PostgreSQL outputs and migration execution evidence are not supplied. Table~\ref{tab:generator-development-counts} records the configured development targets, not independently captured database measurements.
+
+\begin{minipage}{\linewidth}
+\captionof{table}{Configured development dataset relational populations.}\label{tab:generator-development-counts}
+\small
+\begin{tabularx}{\linewidth}{Y r Y r}
+\toprule
+Entity & Target & Entity & Target\\
+\midrule
+Clients & 10 & Regulations & 2\\
+Sites & 11 & Rules & 60\\
+Users & 8 & Certifications & 154\\
+Inspectors (subset of users) & 3 & Findings & 1,540\\
+Certifiers & 10 & & \\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+Full-scale generation throughput, physical synthetic database sizes and process memory consumption remain unmeasured. No application scalability results are claimed.
 
 \clearpage
 \section*{References}
