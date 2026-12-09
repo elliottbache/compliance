@@ -44,6 +44,14 @@ def _retention_start(config: GeneratorConfig) -> datetime:
     return datetime.combine(start, time.min, tzinfo=UTC)
 
 
+ROLE_NAMES = {
+    "admin": "Administrador",
+    "inspector": "Inspector",
+    "reviewer": "Revisor",
+    "viewer": "Usuario de consulta",
+}
+
+
 def _user_rows(config: GeneratorConfig, password_hash: str) -> Iterator[dict[str, Any]]:
     created_at = _retention_start(config)
     user_id = 0
@@ -54,7 +62,7 @@ def _user_rows(config: GeneratorConfig, password_hash: str) -> Iterator[dict[str
                 "id": user_id,
                 "email": f"user{user_id:07d}@example.com",
                 "hashed_password": password_hash,
-                "full_name": f"{role.value.capitalize()} {user_id:07d}",
+                "full_name": f"{ROLE_NAMES[role.value]} {user_id:07d}",
                 "role": role,
                 "is_active": True,
                 "created_at": created_at,

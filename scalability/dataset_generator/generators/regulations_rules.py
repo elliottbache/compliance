@@ -21,62 +21,69 @@ from scalability.dataset_generator.randomness import DatabaseStream, database_rn
 logger = logging.getLogger(__name__)
 
 REGULATION_DESCRIPTION = (
-    "Synthetic regulation governing compliance requirements "
-    "for industrial facilities."
+    "Normativa sintética que establece los requisitos de cumplimiento "
+    "para instalaciones industriales."
 )
 
 # Original synthetic filler, not excerpts from actual regulations.
 # Cycle through templates by rule ID for deterministic text variation.
 RULE_DESCRIPTIONS = (
     (
-        "All equipment shall be inspected periodically to ensure that it remains "
-        "in satisfactory operating condition. The inspection shall include "
-        "verification of structural integrity, protective devices and applicable "
-        "safety mechanisms. Any deficiencies identified during the inspection "
-        "shall be documented. Corrective actions shall be completed within the "
-        "prescribed time limits, and records shall be retained for subsequent "
-        "verification."
+        "Los equipos deberán inspeccionarse periódicamente para comprobar que "
+        "se mantienen en condiciones de funcionamiento adecuadas. La "
+        "inspección incluirá la verificación de la integridad estructural, "
+        "los dispositivos de protección y los mecanismos de seguridad "
+        "aplicables. Las deficiencias detectadas durante la inspección "
+        "deberán documentarse. Las medidas correctoras se ejecutarán en los "
+        "plazos establecidos y se conservarán los registros para su posterior "
+        "verificación."
     ),
     (
-        "The operator shall maintain an inventory of installations subject to "
-        "periodic inspection and identify the person responsible for each item. "
-        "The inventory shall include the relevant operating limits, the date of "
-        "the most recent inspection and the status of any outstanding corrective "
-        "measures. Changes to the installation shall be recorded before the next "
-        "scheduled inspection. The inventory shall be made available to the "
-        "inspector upon request."
+        "El titular deberá mantener un inventario de las instalaciones "
+        "sujetas a inspección periódica e identificar al responsable de cada "
+        "elemento. El inventario incluirá los límites de funcionamiento, la "
+        "fecha de la última inspección y el estado de las medidas correctoras "
+        "pendientes. Las modificaciones de la instalación se registrarán "
+        "antes de la siguiente inspección programada. El inventario estará a "
+        "disposición del inspector cuando lo solicite."
     ),
     (
-        "Emergency access routes shall remain unobstructed during normal operation "
-        "and maintenance activities. Signs identifying emergency exits and isolation "
-        "points shall be visible and maintained in legible condition. The operator "
-        "shall verify these conditions during routine inspections and document any "
-        "obstructions or damaged signs. Deficiencies shall be corrected before the "
-        "affected area is returned to normal use."
+        "Las vías de acceso de emergencia deberán permanecer libres de "
+        "obstáculos durante el funcionamiento normal y las actividades de "
+        "mantenimiento. Las señales que identifiquen las salidas de "
+        "emergencia y los puntos de aislamiento deberán ser visibles y "
+        "legibles. El titular comprobará estas condiciones en las "
+        "inspecciones rutinarias y documentará los obstáculos o las señales "
+        "deterioradas. Las deficiencias se corregirán antes de devolver la "
+        "zona afectada al uso normal."
     ),
     (
-        "Measuring instruments used to establish compliance shall be suitable for "
-        "the expected operating range and environmental conditions. Calibration "
-        "records shall identify the instrument, the method used and the applicable "
-        "acceptance criteria. Instruments that fail verification shall be removed "
-        "from service until their suitability has been established. The operator "
-        "shall retain the relevant records for review during subsequent inspections."
+        "Los instrumentos de medida utilizados para verificar el cumplimiento "
+        "deberán ser adecuados para el intervalo de funcionamiento y las "
+        "condiciones ambientales previstos. Los registros de calibración "
+        "identificarán el instrumento, el método empleado y los criterios de "
+        "aceptación aplicables. Los instrumentos que no superen la "
+        "verificación se retirarán del servicio hasta comprobar su idoneidad. "
+        "El titular conservará los registros para su revisión en inspecciones "
+        "posteriores."
     ),
     (
-        "Maintenance activities shall be planned in accordance with the operating "
-        "conditions and documented requirements for each installation. The person "
-        "performing the work shall record the actions taken and identify components "
-        "requiring further assessment. Any outstanding defect that could affect "
-        "safe operation shall be communicated to the responsible operator. The "
-        "installation shall be assessed before being returned to service."
+        "Las actividades de mantenimiento se planificarán conforme a las "
+        "condiciones de funcionamiento y a los requisitos documentados de "
+        "cada instalación. La persona que realice los trabajos registrará las "
+        "actuaciones e identificará los componentes que requieran una "
+        "evaluación adicional. Los defectos pendientes que puedan afectar a "
+        "la seguridad se comunicarán al responsable de la instalación. La "
+        "instalación se evaluará antes de su puesta en servicio."
     ),
     (
-        "The inspection report shall identify the installation assessed, the scope "
-        "of the examination and any limitations affecting the assessment. Findings "
-        "shall be supported by observations or other appropriate evidence, with "
-        "references to the applicable requirements. The responsible party shall "
-        "review the report and document the proposed corrective measures. Evidence "
-        "of completion shall be retained for subsequent verification."
+        "El informe de inspección identificará la instalación evaluada, el "
+        "alcance del examen y las limitaciones que afecten a la evaluación. "
+        "Los hallazgos se justificarán mediante observaciones u otras "
+        "evidencias adecuadas, con referencias a los requisitos aplicables. "
+        "El responsable revisará el informe y documentará las medidas "
+        "correctoras propuestas. Se conservarán las evidencias de ejecución "
+        "para su posterior verificación."
     ),
 )
 
@@ -86,7 +93,7 @@ def _regulation_rows(config: GeneratorConfig) -> Iterator[dict[str, Any]]:
     for regulation_id in range(1, config.counts.regulations + 1):
         yield {
             "id": regulation_id,
-            "title": f"Regulation {regulation_id:07d}",
+            "title": f"Normativa {regulation_id:07d}",
             "description": REGULATION_DESCRIPTION,
             "published_date": published_date,
             "archived_at": None,
@@ -109,7 +116,7 @@ def _rule_rows(
                     "id": rule_id,
                     "regulation_id": regulation_id,
                     "rule_index": rule_index,
-                    "title": f"Rule {rule_index}",
+                    "title": f"Requisito {rule_index}",
                     "description": RULE_DESCRIPTIONS[
                         (rule_id - 1) % len(RULE_DESCRIPTIONS)
                     ],

@@ -15,7 +15,7 @@ def _certifier_rows(config: GeneratorConfig) -> Iterator[dict[str, Any]]:
     for number in range(1, config.counts.certifiers + 1):
         yield {
             "id": number,
-            "organization_name": f"Certifier {number:07d}",
+            "organization_name": f"Entidad certificadora {number:07d}",
             "archived_at": None,
             "archive_reason": None,
         }

@@ -20,7 +20,7 @@ from scalability.dataset_generator.randomness import DatabaseStream, database_rn
 
 logger = logging.getLogger(__name__)
 MAX_CLIENTS = 9_999_999
-ARCHIVE_REASON = "Synthetic historical archive"
+ARCHIVE_REASON = "Archivo histórico sintético"
 
 
 def client_nif(number: int) -> str:
@@ -53,8 +53,8 @@ def _client_rows(config: GeneratorConfig) -> Iterator[dict[str, Any]]:
     for number in range(1, config.counts.clients + 1):
         yield {
             "nif": client_nif(number),
-            "company_name": f"Company {number:07d}",
-            "contact_name": f"Contact {number:07d}",
+            "company_name": f"Empresa {number:07d}",
+            "contact_name": f"Contacto {number:07d}",
             "email": f"client{number:07d}@example.com",
             "telephone": 600_000_000 + number,
             **_archive_fields(number, config.counts.clients, reference),
@@ -78,10 +78,10 @@ def _site_rows(
                     "nif": nif,
                     "city": "Valencia",
                     "postal_code": 46022,
-                    "street": f"Synthetic Street {site_id:07d}",
+                    "street": f"Calle Sintética {site_id:07d}",
                     "street_number": 10,
                     "suite": "2A",
-                    "address_info": "Industrial facility",
+                    "address_info": "Instalación industrial",
                     **_archive_fields(site_id, config.counts.sites, reference),
                 }
 

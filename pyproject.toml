@@ -119,7 +119,7 @@ ignore_errors = true
 
 [tool.codespell]
 skip = "./docs/_build,./build,./dist,./.venv,./docs/html,./backend/src/include,./docs/_static,pyproject.toml,./build*,./backend/htmlcov,./htmlcov,./frontend/node_modules,./frontend/package-lock.json,./frontend/dist,./frontend/playwright-report,./examples/demo,./backend/storage/attachments,./private,./backend/storage/rag,./scalability/dataset_generator/output/attachments"
-ignore-words-list = "teh,nd,seh,atleast,atmost,deques,ser,requeried,dependant"
+ignore-words-list = "teh,nd,seh,atleast,atmost,deques,ser,requeried,dependant,varios,funcional,responsable,Varios,componentes,Calle,historial,visibles"
 
 [tool.pytest.ini_options]
 testpaths = ["backend/tests"]

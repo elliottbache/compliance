@@ -33,52 +33,68 @@ logger = logging.getLogger(__name__)
 # Same order as RULE_DESCRIPTIONS: each group contains three original findings.
 FINDING_DESCRIPTIONS = (
     (
-        "Several protective devices were damaged during the equipment examination. "
-        "The inspection records did not document these deficiencies or proposed corrective actions.",
-        "The structural integrity checks had not been completed within the prescribed interval. "
-        "No subsequent verification record was available.",
-        "A safety mechanism failed its functional check during the inspection. "
-        "The operator had not documented the defect or scheduled corrective work.",
+        "Se detectaron varios dispositivos de protección deteriorados durante "
+        "el examen de los equipos. Los registros de inspección no recogían "
+        "estas deficiencias ni las medidas correctoras propuestas.",
+        "Las comprobaciones de integridad estructural no se habían realizado "
+        "en el plazo establecido. No se disponía de un registro de "
+        "verificación posterior.",
+        "Un mecanismo de seguridad no superó la prueba funcional durante la "
+        "inspección. El titular no había documentado el defecto ni programado "
+        "su reparación.",
     ),
     (
-        "Two installations were absent from the inspection inventory. "
-        "The responsible persons and operating limits had not been recorded.",
-        "The inventory omitted the dates of the most recent inspections. "
-        "The status of outstanding corrective measures could not be established.",
-        "A recent installation modification was not reflected in the inventory. "
-        "The operator could not provide an updated record during the examination.",
+        "Dos instalaciones no figuraban en el inventario de inspecciones. No "
+        "se habían registrado sus responsables ni los límites de "
+        "funcionamiento.",
+        "El inventario omitía las fechas de las últimas inspecciones. No pudo "
+        "determinarse el estado de las medidas correctoras pendientes.",
+        "Una modificación reciente de la instalación no figuraba en el "
+        "inventario. El titular no pudo aportar un registro actualizado "
+        "durante el examen.",
     ),
     (
-        "Materials obstructed an emergency access route during normal operation. "
-        "The routine inspection record did not identify this obstruction.",
-        "The sign identifying an emergency isolation point was damaged and illegible. "
-        "No corrective action had been documented.",
-        "An emergency exit was partially blocked after maintenance work. "
-        "The area had been returned to use without verification of the access route.",
+        "Se encontraron materiales que obstruían una vía de acceso de "
+        "emergencia durante el funcionamiento normal. El registro de "
+        "inspección rutinaria no identificaba esta obstrucción.",
+        "La señal que identificaba un punto de aislamiento de emergencia "
+        "estaba deteriorada y era ilegible. No se había documentado ninguna "
+        "medida correctora.",
+        "Una salida de emergencia quedó parcialmente bloqueada tras los "
+        "trabajos de mantenimiento. La zona volvió a utilizarse sin verificar "
+        "la vía de acceso.",
     ),
     (
-        "Calibration records for the pressure gauge did not identify the acceptance criteria. "
-        "Its suitability for compliance measurements could not be established.",
-        "A temperature instrument failed its verification check but remained in service. "
-        "No record showed that its suitability had subsequently been established.",
-        "The selected measuring instrument was unsuitable for the expected operating range. "
-        "The operator could not provide supporting calibration records for its use.",
+        "Los registros de calibración del manómetro no identificaban los "
+        "criterios de aceptación. No pudo establecerse su idoneidad para las "
+        "mediciones de cumplimiento.",
+        "Un instrumento de temperatura no superó la verificación, pero "
+        "permaneció en servicio. No constaba ningún registro que acreditara "
+        "su idoneidad posterior.",
+        "El instrumento de medida seleccionado no era adecuado para el "
+        "intervalo de funcionamiento previsto. El titular no pudo aportar "
+        "registros de calibración que justificaran su uso.",
     ),
     (
-        "Maintenance records did not identify the actions taken on a defective component. "
-        "The outstanding defect had not been communicated to the responsible operator.",
-        "The installation was returned to service without a documented assessment. "
-        "Several components still required further examination.",
-        "The maintenance plan did not reflect the installation's operating conditions. "
-        "The work record omitted the required follow-up assessment.",
+        "Los registros de mantenimiento no identificaban las actuaciones "
+        "sobre un componente defectuoso. El defecto pendiente no se había "
+        "comunicado al responsable de la instalación.",
+        "La instalación se puso de nuevo en servicio sin una evaluación "
+        "documentada. Varios componentes aún requerían un examen adicional.",
+        "El plan de mantenimiento no reflejaba las condiciones de "
+        "funcionamiento de la instalación. El registro de trabajos omitía la "
+        "evaluación de seguimiento requerida.",
     ),
     (
-        "The inspection report omitted limitations affecting the examination. "
-        "The observations supporting several findings were not retained.",
-        "The report did not reference the applicable requirements for its findings. "
-        "The responsible party had not documented proposed corrective measures.",
-        "The corrective measures described in the report were marked complete. "
-        "No evidence of completion was available for subsequent verification.",
+        "El informe de inspección omitía las limitaciones que afectaban al "
+        "examen. No se conservaron las observaciones que respaldaban varios "
+        "hallazgos.",
+        "El informe no hacía referencia a los requisitos aplicables a sus "
+        "hallazgos. El responsable no había documentado las medidas "
+        "correctoras propuestas.",
+        "Las medidas correctoras descritas en el informe figuraban como "
+        "finalizadas. No se disponía de evidencias de ejecución para su "
+        "posterior verificación.",
     ),
 )
 

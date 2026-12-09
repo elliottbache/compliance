@@ -44,11 +44,11 @@ from scalability.dataset_generator.sizing import estimate_database_bytes
 logger = logging.getLogger(__name__)
 FORMAT_PROBABILITIES = (0.2, 0.3, 0.3, 0.1, 0.1)
 DESCRIPTIONS = (
-    "Equipment condition and inspection evidence",
-    "Supporting inspection documentation",
-    "Maintenance and corrective action records",
-    "Instrument calibration evidence",
-    "Installation verification records",
+    "Estado de equipos y evidencias de inspección",
+    "Documentación justificativa de la inspección",
+    "Registros de mantenimiento y medidas correctoras",
+    "Evidencias de calibración de instrumentos",
+    "Registros de verificación de instalaciones",
 )
 MAPPING_NAME = "attachment_mapping.npy"
 MANIFEST_NAME = "attachment_manifest.json"
@@ -414,7 +414,7 @@ def _write_records(
             for _ in range(int(count)):
                 attachment_id += 1
                 entry = catalogue.files[int(mapping[attachment_id - 1])]
-                name = f"inspection_evidence_{attachment_id:09d}"
+                name = f"evidencia_inspeccion_{attachment_id:09d}"
                 destination = storage / (name + Path(entry.path).suffix)
                 if config.storage_mode == "real":
                     _copy_verified(

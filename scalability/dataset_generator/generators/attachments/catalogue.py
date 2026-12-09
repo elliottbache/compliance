@@ -75,7 +75,8 @@ class AttachmentCatalogue(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     attachment_seed: int = Field(ge=0, strict=True)
-    format_version: Literal[1] = 1
+    # Version 2 identifies the Spanish-content file collection.
+    format_version: Literal[2] = 2
     files: tuple[AttachmentFile, ...]
 
     @model_validator(mode="after")

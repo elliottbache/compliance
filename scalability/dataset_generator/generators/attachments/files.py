@@ -39,10 +39,11 @@ from scalability.dataset_generator.randomness import AttachmentStream, attachmen
 LOGGER = logging.getLogger(__name__)
 MAX_ATTEMPTS = 8
 REPORT_TEXT = (
-    "The inspection included checks of installation condition, equipment "
-    "identification and available maintenance records. Observations were "
-    "documented for subsequent review. Corrective measures and supporting "
-    "evidence should be recorded before the next inspection.\n"
+    "La inspección incluyó comprobaciones del estado de la instalación, "
+    "la identificación de los equipos y los registros de mantenimiento "
+    "disponibles. Se documentaron las observaciones para su revisión posterior. "
+    "Las medidas correctoras y sus evidencias deberán registrarse antes de "
+    "la próxima inspección.\n"
 )
 
 
@@ -62,13 +63,13 @@ def _image(path: Path, fmt: str, pixels: int, seed: int, identifier: str) -> Non
             )
         else:
             info = PngImagePlugin.PngInfo()
-            info.add_text("Report identifier", identifier)
+            info.add_text("Identificador del informe", identifier)
             image.save(path, format="PNG", pnginfo=info, compress_level=1)
 
 
 def _write_text(path: Path, target: int, identifier: str) -> None:
-    header = f"Synthetic inspection report {identifier}\n".encode("ascii")
-    paragraph = REPORT_TEXT.encode("ascii")
+    header = f"Informe de inspección sintético {identifier}\n"
+    paragraph = REPORT_TEXT.encode("utf-8")
     remaining = target - len(header)
     with path.open("wb") as file:
         file.write(header)
@@ -77,7 +78,10 @@ def _write_text(path: Path, target: int, identifier: str) -> None:
             file.write(block)
             remaining -= len(block)
         count, tail = divmod(remaining, len(paragraph))
-        file.write(paragraph * count + paragraph[:tail])
+        file.write(paragraph * count)
+        # Do not split a multibyte UTF-8 character at the size boundary.
+        final = paragraph[:tail].decode("utf-8", errors="ignore").encode("utf-8")
+        file.write(final.ljust(tail, b" "))
 
 
 def _normalize_docx(source: Path, target: Path) -> None:
@@ -118,13 +122,13 @@ def _write_document(
             report = canvas.Canvas(
                 str(path), pagesize=A4, invariant=1, pageCompression=1
             )
-            report.setTitle(f"Synthetic inspection report {identifier}")
-            report.setAuthor("Compliance benchmark")
+            report.setTitle(f"Informe de inspección sintético {identifier}")
+            report.setAuthor("Prueba de escalabilidad")
         else:
             document = Document()
             props = document.core_properties
-            props.title = f"Synthetic inspection report {identifier}"
-            props.author = "Compliance benchmark"
+            props.title = f"Informe de inspección sintético {identifier}"
+            props.author = "Prueba de escalabilidad"
             props.created = props.modified = datetime(2000, 1, 1, tzinfo=UTC)
         for i, image_seed in enumerate(seeds):
             image_path = directory / f"image_{i}.jpg"
@@ -133,18 +137,20 @@ def _write_document(
                 "jpeg",
                 max(1, pixels // pages),
                 int(image_seed),
-                f"Evidence {i:03d}",
+                f"Evidencia {i:03d}",
             )
             if fmt == "pdf":
                 report.setFont("Helvetica-Bold", 14)
-                report.drawString(48, 790, f"Synthetic inspection report {identifier}")
+                report.drawString(
+                    48, 790, f"Informe de inspección sintético {identifier}"
+                )
                 report.setFont("Helvetica", 10)
                 text = report.beginText(48, 760)
                 for line in (
-                    "The inspection included checks of installation condition "
-                    "and equipment identification.",
-                    "Observations were documented for subsequent review.",
-                    "The image below represents synthetic photographic evidence.",
+                    "La inspección incluyó comprobaciones del estado de la instalación.",
+                    "Se verificó la identificación de los equipos.",
+                    "Las observaciones se documentaron para su revisión posterior.",
+                    "La imagen representa una evidencia fotográfica sintética.",
                 ):
                     text.textLine(line)
                 report.drawText(text)
@@ -156,7 +162,7 @@ def _write_document(
             else:
                 if i:
                     document.add_page_break()
-                document.add_heading(f"Inspection report {identifier}", level=1)
+                document.add_heading(f"Informe de inspección {identifier}", level=1)
                 document.add_paragraph(REPORT_TEXT)
                 document.add_picture(str(image_path), width=Inches(5.5))
         if fmt == "pdf":
