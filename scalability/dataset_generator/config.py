@@ -118,7 +118,7 @@ class GeneratorConfig(BaseModel):
     batch_size: PositiveCount = 10_000
     storage_mode: Literal["real", "simulated"]
     limits: StorageLimits = Field(default_factory=StorageLimits)
-    output_directory: Path = Path("scalability/output")
+    output_directory: Path = Path("scalability/dataset_generator/output")
 
 
 def load_config(path: Path) -> GeneratorConfig:

@@ -27,4 +27,4 @@ limits:
   total_dataset_gb: 150
   database_gb: 100
   attachment_storage_gb: 50
-output_directory: scalability/output
+output_directory: scalability/dataset_generator/output

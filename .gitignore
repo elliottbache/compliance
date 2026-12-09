@@ -70,4 +70,4 @@ locustfile.py
 .hypothesis/
 
 # Generated scalability datasets
-/scalability/output/
+/scalability/dataset_generator/output/

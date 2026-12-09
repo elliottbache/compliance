@@ -23,4 +23,4 @@ batch_size: 10000
 storage_mode: simulated
 limits:
   total_dataset_gb: 150
-output_directory: scalability/output
+output_directory: scalability/dataset_generator/output

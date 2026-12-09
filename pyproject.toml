@@ -58,6 +58,10 @@ dev = [
 scalability = [
   "PyYAML==6.0.3",
   "numpy==2.3.5",
+  "Pillow==12.3.0",
+  "reportlab==4.4.9",
+  "python-docx==1.2.0",
+  "pypdf==5.9.0",
 ]
 
 [tool.setuptools]
@@ -114,7 +118,7 @@ module = "tests.*"
 ignore_errors = true
 
 [tool.codespell]
-skip = "./docs/_build,./build,./dist,./.venv,./docs/html,./backend/src/include,./docs/_static,pyproject.toml,./build*,./backend/htmlcov,./htmlcov,./frontend/node_modules,./frontend/package-lock.json,./frontend/dist,./frontend/playwright-report,./examples/demo,./backend/storage/attachments,./private,./backend/storage/rag"
+skip = "./docs/_build,./build,./dist,./.venv,./docs/html,./backend/src/include,./docs/_static,pyproject.toml,./build*,./backend/htmlcov,./htmlcov,./frontend/node_modules,./frontend/package-lock.json,./frontend/dist,./frontend/playwright-report,./examples/demo,./backend/storage/attachments,./private,./backend/storage/rag,./scalability/dataset_generator/output/attachments"
 ignore-words-list = "teh,nd,seh,atleast,atmost,deques,ser,requeried,dependant"
 
 [tool.pytest.ini_options]
