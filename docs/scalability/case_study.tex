@@ -4,7 +4,7 @@
 \usepackage{lmodern,microtype,textcomp}
 \usepackage[margin=21mm,headheight=15pt]{geometry}
 \usepackage{amsmath,booktabs,tabularx,array,xcolor,enumitem,titlesec,fancyhdr}
-\usepackage{caption,pgfplots}
+\usepackage{caption,pgfplots,graphicx}
 \pgfplotsset{compat=1.18}
 \usetikzlibrary{arrows.meta,positioning}
 \captionsetup{font=small,labelfont={bf,color=navy},textfont={color=muted},justification=raggedright,singlelinecheck=false,skip=5pt,hypcap=false}
@@ -44,17 +44,19 @@
 % v0.15.3 -- Remove redundant quantitative histogram memory discussion.
 % v0.16.0 -- Handover 05: physical and relational attachment generation, realized payload distribution and identity mapping.
 % v0.17.0 -- Handover 06: RAG and historical audit generation; editorial removal of progress-report language.
+% v0.18.0 -- Handover 07: completed generator, measured medium dataset, revised capacity projections and reproducibility.
+% v0.18.1 -- Condense generator verification and relocate capacity and attachment evidence.
 {\Huge\bfseries\color{teal} Backend Scalability Engineering}\par
 {\Large\color{muted} A FastAPI and PostgreSQL case study}\par
 \vspace{2pt}
 {\normalsize Elliott Bache \enspace | \enspace \href{https://github.com/elliottbache/compliance}{github.com/elliottbache/compliance}}\par
-{\small\color{muted} 9 December 2026 \enspace | \enspace v0.17.0}\par
+{\small\color{muted} 9 December 2026 \enspace | \enspace v0.18.1}\par
 \vspace{4pt}
 \section{Workload modelling and system requirements}
 \subsection{Context and scope}
 Compliance is a Python/FastAPI and PostgreSQL application for managing clients, sites, inspection events, findings, regulatory requirements and supporting attachments. The original professional application was designed for a small-scale operational environment. This independent extension investigates how the backend could serve a hypothetical multinational Testing, Inspection and Certification (TIC) organization. It is not a scaling engagement performed for the original client or for the reference organization.
 
-The objective is to establish measurable requirements, benchmark the existing implementation, identify bottlenecks and evaluate architectural improvements against repeatable workloads. All workloads and data volumes below are modelled targets, not observed production traffic or achieved benchmark results. The experimental scope here is self-managed infrastructure, without cloud infrastructure services. The external AI API remains an application dependency. The study also introduces explicit resilience and high-availability requirements as the target organization grows.
+The objective is to establish measurable requirements, benchmark the existing implementation, identify bottlenecks and evaluate architectural improvements against repeatable workloads. Workload and nominal business-sizing figures are modelled targets, not observed production traffic or achieved benchmark results. Measured synthetic dataset characteristics are identified separately. The experimental scope here is self-managed infrastructure, without cloud infrastructure services. The external AI API remains an application dependency. The study also introduces explicit resilience and high-availability requirements as the target organization grows.
 
 \subsection{Reference organization and demand model}
 SGS reports more than 100,000 employees and operations in 115 countries.\source{ref:sgs} Its publicly reported workforce provides an order-of-magnitude reference for this study; no internal SGS operational or traffic data is used. Table~\ref{tab:demand} translates the reference workforce into API demand using independent modelling assumptions.
@@ -926,13 +928,31 @@ Logical attachment payload &3.465 TB&92.4 TB&2.31 PB\\
 \end{tabularx}
 \end{minipage}\par
 
-These approximate values serve as initial capacity-planning estimates. Dataset manifests record actual database sizes. WAL, temporary data and maintenance space are tracked separately. The 150 GB experimental dataset limit and approximately 50 GB initial disk headroom remain as specified in Table~\ref{tab:environment} and its accompanying text.
+These approximate values serve as initial capacity-planning estimates. Table~\ref{tab:revised-capacity} compares the preliminary sizing estimates with the measured medium-stage database size and projections derived from that measurement. WAL, temporary data and maintenance space are tracked separately. The 150 GB experimental dataset limit and approximately 50 GB initial disk headroom remain as specified in Table~\ref{tab:environment} and its accompanying text.
+
+\clearpage
+\textbf{Measurement-based capacity projections.} For planning, the measured medium per-table relation sizes (including indexes) are multiplied by the corresponding target-to-medium row-count ratios; the 8.625 MB non-application-relation database remainder is held fixed. Certifier counts scale separately. The measured medium database occupies 0.763 GB, approximately 12.4\% above the preliminary estimate. Historical audit relations occupy 0.297 GB.
+
+\begin{minipage}{\linewidth}
+\captionof{table}{Preliminary database estimates and measurement-based projections (decimal GB).}\label{tab:revised-capacity}
+\small
+\begin{tabularx}{\linewidth}{Y r r r}
+\toprule
+Stage & Preliminary full & Full database & Excl. audits\\
+\midrule
+Medium & 0.679 & 0.7634 (measured) & 0.4662\\
+Large & 18.099 & 20.136 & 12.210\\
+Multinational & 452.479 & 503.195 & 305.047\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+The medium database size excluding historical audits is derived by subtraction; the large and multinational figures are projections, not measured larger databases. The large database appears feasible within the laptop allocation using simulated attachment storage, subject to working-space overhead and actual footprint. The full multinational database exceeds the allocation even without historical audits. Generated Spanish text, index footprints and synthetic audit and vector records may differ from production. Linear extrapolation is not a storage guarantee.
 
 \textbf{Experimental allocations.}
 \begin{itemize}
 \item Medium and large: the full modelled database counts are retained, with physical attachment data reduced to fit the remaining budget.
 \item Multinational individual iterative tests: relevant entity counts and their necessary dependencies are maximized within the budget. Full counts are retained where feasible. The resulting counts are recorded for every test.
-\item Multinational integrated tests: up to 100 GB is allocated to the database and 50 GB to attachment data. Historical audit events are omitted to preserve space for operational records and relationships; historical audit queries are outside the workload, and new audit events are generated normally. The estimated non-audit footprint implies a preliminary upper fraction of approximately 33\%, before growth allowance. Additional smaller datasets reveal how latency, throughput and resource consumption change with database size and help identify nonlinear behaviour.
+\item Multinational integrated tests: up to 100 GB is allocated to the database and 50 GB to attachment data. Historical audit events are omitted to preserve space for operational records and relationships; historical audit queries are outside the workload, and new audit events are generated normally. The projected database size of 305.047 GB, excluding historical audit events (Table~\ref{tab:revised-capacity}), exceeds the 100 GB database allocation for integrated multinational tests. The actual counts are selected within the budget, with growth and working-space allowances. Additional smaller datasets reveal how latency, throughput and resource consumption change with database size and help identify nonlinear behaviour.
 \end{itemize}
 
 Each experimental dataset is specified by explicit entity counts rather than a global scaling factor. The counts are selected as engineering decisions within the capacity constraints. The interpretation of reduced physical datasets and storage simulations follows Section~\ref{sec:method-limitations}.
@@ -1091,12 +1111,20 @@ Aggregate volume (TB) & 3.465 & --- & 3.449\\
 \end{tabularx}
 \end{minipage}\par
 
-Sampled quantiles are approximate (0.1 MB histogram bins); realized quantiles use the actual selected file frequencies. The realized mean is approximately 0.46\% below the theoretical mean. Discretization causes larger differences at individual percentiles while preserving the intended aggregate volume closely. These are dataset-generation results, not application performance measurements: the complete medium-stage relational population was not inserted into PostgreSQL for this measurement. The nominal business-sizing targets remain unchanged.
+Sampled quantiles are approximate (0.1 MB histogram bins); realized quantiles use the actual selected file frequencies. The realized mean is approximately 0.46\% below the theoretical mean. Discretization causes larger differences at individual percentiles while preserving the intended aggregate volume closely. Figure~\ref{fig:medium-attachment-cdf} illustrates the effect of selecting discrete reference files. These distribution results characterize the dataset, not application performance.
+
+\clearpage
+\begin{minipage}{\linewidth}
+\centering
+\includegraphics[width=0.93\linewidth]{figures/attachment_sizes.png}
+\captionof{figure}{Theoretical, sampled and realized attachment-size cumulative distributions for 693,000 attachments. Sampled values are reconstructed from 0.1 MB bins; steps in the realized curve reflect mapping to available reference files. The realized mean is 4.977 MB (0.46\% below target). Reconstructed from the reported validation distributions.}\label{fig:medium-attachment-cdf}
+\end{minipage}\par
+
 
 \textbf{Independent payload verification.} Each sequential initial attachment ID maps reproducibly to a reference file through a memory-mapped unsigned 8-bit NumPy array (one byte per attachment). The catalogue supplies the expected size, MIME type and SHA-256 hash without using the application queries under test. The complete mapping need not be loaded into memory. The attachment manifest records catalogue and mapping hashes, generation seeds, attachment counts, realized distributions and logical and physical storage volumes.
 
 \clearpage
-\textbf{Initial dataset storage modes.} Both generator modes are implemented. Real storage independently copies a reference file for each logical attachment and verifies its size and hash; hard and symbolic links are not used in place of physical copies. Simulated storage generates the full configured relational attachment population and its associations without individual physical copies; the reference collection and identity mapping define the expected content. The medium-stage mapping represents approximately 3.449 TB of logical payload using a 2.501 GB reference collection and a 693 KB mapping in simulated mode. Physical storage requirements are checked before attachment insertion; the database contribution still uses preliminary sizing estimates.
+\textbf{Initial dataset storage modes.} Both generator modes are implemented. Real storage independently copies a reference file for each logical attachment and verifies its size and hash; hard and symbolic links are not used in place of physical copies. Simulated storage generates the full configured relational attachment population and its associations without individual physical copies; the reference collection and identity mapping define the expected content. With simulated storage, the medium dataset occupies approximately 3.265 GB across the database, shared reference collection and supporting artifacts, representing 3.449 TB of logical attachment payload. This footprint excludes WAL, temporary files, backups and other infrastructure overhead. Physical storage requirements are checked before attachment insertion; the database contribution still uses preliminary sizing estimates.
 
 \textbf{Application-side storage simulation requirements.} The generator supplies the initial data and independent verification information. Reproducible expected payloads are required for newly uploaded records as well. Table~\ref{tab:storage-modes} defines the benchmark behaviour.
 
@@ -1197,7 +1225,7 @@ The dataset manifest contains the following fields:
 \begin{itemize}
 \item Dataset identifier, growth stage, explicit target entity counts, configuration, seeds and reference date.
 \item Generator version, initial per-table counts, realized cardinality distributions, and actual database and attachment storage sizes.
-\item Attachment identity-to-payload mapping and reference catalogue, their SHA-256 hashes, actual file sizes and types, realized size distribution, logical and physical attachment volumes, and the applicable storage mode.
+\item Storage mode, measured storage volumes, validation results, figure paths and artifact hashes. The separately referenced attachment identity-to-payload mapping and catalogue identify expected file sizes, types and SHA-256 hashes. Credentials are excluded.
 \end{itemize}
 The manifest and request ledger provide the independent inputs to correctness verification and allow benchmark results to be traced to the exact dataset and intended workload.
 
@@ -1226,7 +1254,7 @@ Safety & Generation is restricted to an isolated, explicitly designated benchmar
 
 The purpose-built generator fixes distribution parameters, relationship bounds, temporal assumptions, archive proportions and attachment distributions. Relationship means follow from configured counts (Section~\ref{sec:dataset-cardinalities}), limiting configuration complexity without restricting experimental composition.
 
-The generator bypasses API and service layers using the application's SQLAlchemy models while preserving applicable constraints. Provisioning, migration and destructive reset are separate operations. Generation requires exclusive database access; incomplete datasets are ineligible for benchmarking. Implementation and verification are described in Section~\ref{sec:generator-implementation}.
+The generator bypasses API and service layers using SQLAlchemy Core batch inserts against the application schema while preserving applicable constraints. Provisioning, migration and destructive reset are separate operations. Generation requires exclusive database access; incomplete datasets are ineligible for benchmarking. Implementation and verification are described in Section~\ref{sec:generator-implementation}.
 
 \clearpage
 \subsection{Benchmarking and observability tools}
@@ -1370,7 +1398,7 @@ Limitation & Implication for interpretation\\
 \midrule
 Hypothetical demand and data & Workforce, traffic mix, retention, cardinalities and file sizes are modelling assumptions, not measurements of a TIC organization's operations.\\
 Simplified synthetic history & Fixed client and site populations, synthetic content and simplified dates do not reproduce all real correlations, growth patterns or data skew.\\
-Preliminary storage estimates & Small row-size samples and an approximate overhead multiplier do not establish actual physical database size.\\
+Preliminary storage estimates & Small row-size samples and an approximate overhead multiplier are preliminary planning inputs. Extrapolation from measured medium relation sizes does not establish larger-scale storage footprints.\\
 Reduced multinational database & The largest integrated dataset represents only a fraction of the full retained database. Size trends do not prove full-scale performance.\\
 Historical audit omission & Integrated multinational tests retain normal new audit writes but do not reproduce historical audit-table and index sizes or their resource effects.\\
 Reduced attachment volume & Real storage runs cover only the volumes exercised. The gap to 2.31 PB is too large for performance extrapolation because caching, layout and I/O bottlenecks may change. Simulated storage does not establish permanent storage throughput, durability or large-object-count performance.\\
@@ -1404,7 +1432,7 @@ Fixed resolution duration & Closed certifications are resolved exactly 14 days a
 Limited textual diversity & Repeated, subject-compatible rule and finding templates do not reproduce real linguistic diversity, token distributions or compression characteristics.\\
 Synthetic identifiers and addresses & Deterministic identifiers and geographically uniform addresses do not reproduce all real-world data distributions.\\
 Shared synthetic password hash & Authentication exercises the actual password verification algorithm but not a population of independently salted account hashes.\\
-Preliminary rule storage estimate & Longer implemented rule descriptions are not reflected in the original mean row-size estimate. The estimate is a planning input rather than a measured physical footprint.\\
+Preliminary rule storage estimate & The original rule-size sample excludes the longer synthetic descriptions. Measurement-based projections use the measured medium relation footprint, which may not represent production text or index sizes.\\
 \bottomrule
 \end{tabularx}
 \end{minipage}\par
@@ -1415,16 +1443,12 @@ Preliminary rule storage estimate & Longer implemented rule descriptions are not
 \label{sec:benchmark-infrastructure-implementation}
 \subsection{Synthetic dataset generator}
 \label{sec:generator-implementation}
-The generator integrates configuration, capacity estimation, database access and statistical utilities with generation of the core relational entities, attachment files and records, finding--attachment links, RAG documents, clauses and embeddings, and historical audit events. The generator is independently versioned.
+A single independently versioned command-line tool orchestrates dependency-ordered generation of the reference files, relational entities, RAG records and historical audit events, followed by independent validation, distribution figures and manifest publication.
 
 \subsubsection{Package integration}
 The generator is implemented as a standalone Python command-line tool in the repository's root-level \texttt{scalability/dataset\_generator/} package, separate from the production backend. This isolates experimental dependencies, separates the system under evaluation from its evaluation tools, and avoids unnecessary changes to production packaging and deployment.
 
-The generator accesses application models through the backend's editable Python installation. Its dependencies are declared in a separate optional group in \texttt{pyproject.toml}. The command is executed from the repository root:
-\begin{quote}
-\small\ttfamily
-python -m scalability.dataset\_generator --config \textless configuration\_file\textgreater
-\end{quote}
+The generator accesses application models through the backend's editable Python installation. Its dependencies are declared in a separate optional group in \texttt{pyproject.toml}. Installation, execution, validation and cleanup instructions are maintained separately in \texttt{scalability/README.md}.
 
 \subsubsection{Configuration and capacity estimation}
 YAML configuration files are validated using Pydantic. The configuration follows the explicit-count approach specified in Section~\ref{sec:dataset-generator} and additionally identifies the dataset. Development, medium, large and full theoretical multinational configurations are available. The multinational configuration represents the theoretical target, not a reduced dataset suitable for the initial experimental hardware.
@@ -1437,7 +1461,7 @@ Initial configuration validation covers:
 \end{itemize}
 Statistical calibration rejects unattainable means as described in Section~\ref{sec:generator-statistics}. Finding--attachment calibration accounts for the realized availability of findings within each certification.
 
-The implemented estimator applies the row-size measurements and planning multiplier in Section~\ref{sec:dataset-dimensions}. Its outputs reproduce the physical database planning estimates in Table~\ref{tab:dataset-capacity}. Exceeding the estimated database allocation produces a warning; the tool does not automatically resize the dataset. The estimates are planning values rather than measured physical synthetic dataset sizes. The implemented rule descriptions are longer than those represented by the original 111-byte mean rule row size.
+The implemented estimator applies the row-size measurements and planning multiplier in Section~\ref{sec:dataset-dimensions}. Its outputs reproduce the physical database planning estimates in Table~\ref{tab:dataset-capacity}. Exceeding the estimated database allocation produces a warning; the tool does not automatically resize the dataset. The estimator uses the preliminary planning inputs; measurement-based capacity projections are reported in Section~\ref{sec:dataset-dimensions}.
 
 \clearpage
 \subsubsection{Database isolation and connectivity}\label{sec:generator-database-isolation}
@@ -1461,9 +1485,9 @@ Local connection address & \texttt{127.0.0.1:5433}\\
 \end{tabularx}
 \end{minipage}\par
 
-The generator creates its own SQLAlchemy engine independently of the application's connection settings. Separate administrator and generator roles are maintained. The generator role receives read, insert and sequence-management permissions, but is not granted permission to update or delete existing records, truncate tables or modify the schema. Fixed test-only passwords are used exclusively for this local synthetic-data environment and are not reused in production.
+The generator creates its own SQLAlchemy engine independently of the application's connection settings. Separate administrator and generator roles are maintained. The generator role receives read, insert and sequence-management permissions and explicit truncate permissions on the 14 managed tables for confirmed cleanup. It has no table update, delete or schema modification grants. Fixed test-only passwords are used exclusively for this local synthetic-data environment and are not reused in production.
 
-The database schema is provisioned using the existing application Alembic migrations rather than SQLAlchemy's \texttt{metadata.create\_all()}. This preserves migration-defined tables, indexes, extensions and constraints. The generator does not automatically create, migrate, truncate or drop databases.
+The database schema is provisioned using the existing application Alembic migrations rather than SQLAlchemy's \texttt{metadata.create\_all()}. This preserves migration-defined tables, indexes, extensions and constraints. The generator does not automatically create, migrate or drop databases. Cleanup is a separate, explicitly confirmed operation.
 
 \subsubsection{Preflight safety checks}\label{sec:generator-preflight}
 Before enabling writes, the database interface verifies:
@@ -1474,7 +1498,7 @@ Before enabling writes, the database interface verifies:
 \item Agreement between applied Alembic revisions and the repository's migration heads.
 \item The existence and emptiness of the tables selected for generation.
 \end{itemize}
-Emptiness checks retrieve at most one record rather than count all rows. Only the selected tables must be empty, permitting modular generation against already populated prerequisites. These checks assume exclusive access during generation; they do not establish safe concurrent generation.
+Generation requires all managed tables and the dataset-specific output to be empty. Emptiness checks retrieve at most one record rather than count all rows. Exclusive access is required during generation and cleanup.
 
 \clearpage
 \subsubsection{Bulk insertion and transaction management}\label{sec:generator-insertion}
@@ -1482,7 +1506,7 @@ The database interface is implemented in \texttt{scalability/dataset\_generator/
 
 Insertion uses SQLAlchemy Core with the existing ORM models' table definitions. Batches of dictionaries avoid individual ORM object construction and identity-map overhead. Bounded batches limit memory consumption and transaction size. The initial loading design is sequential, using one database connection without pooling, while existing database constraints and indexes remain enabled.
 
-Each batch executes in an independent transaction. Successful batches are committed immediately. A failed batch is rolled back and generation stops, leaving earlier committed batches persisted. Consequently, generation failures can leave incomplete datasets requiring manual cleanup. No automatic retries, resumable generation or destructive database reset are provided initially. This loading strategy prioritizes correctness, isolation and simplicity over maximum insertion throughput; PostgreSQL COPY and alternative loading mechanisms remain possible optimizations if measured generation performance warrants investigation.
+Each batch executes in an independent transaction. Successful batches are committed immediately. A failed batch is rolled back and generation stops, leaving earlier committed batches persisted. An incomplete marker identifies failed generation; a successful validation report and final manifest identify a completed dataset. Before retrying, explicit confirmed cleanup truncates the designated tables, resets their sequences and removes dataset-specific output from the configured root while preserving schema, indexes, extensions, migration state and reusable reference files. This is a dataset preparation/reset mechanism, not post-workload correctness reconciliation. The loading strategy prioritizes correctness, isolation and simplicity over maximum insertion throughput.
 
 
 \subsubsection{Statistical utilities and cardinality assignment}\label{sec:generator-statistics}
@@ -1597,7 +1621,7 @@ Maximum & 100 (permitted) & 99.606\\
 The results closely match the reference distribution. They concern numerical samples only; the subsequent physical reference-file validation and complete medium-stage size mapping are reported in Section~\ref{sec:dataset-files}.
 
 \subsubsection{Relational generation and identifier allocation}\label{sec:generator-relational}
-The implemented relational generators reuse the existing configuration, preflight checks, statistical utilities, bulk insertion and progress logging. Python generators stream records into bounded insertion batches and return generation statistics for later manifest construction. No additional Python dependencies were introduced by the original eight relational entity generators.
+The generators reuse the configuration, safety checks, statistical utilities and bulk insertion mechanism. Records stream into bounded insertion batches. Human-readable synthetic content is Spanish; technical identifiers retain existing English conventions.
 
 \begin{minipage}{\linewidth}
 \captionof{table}{Implemented relational generation groups.}\label{tab:generator-relational-groups}
@@ -1612,6 +1636,7 @@ Regulations and rules & All regulations followed by all rules.\\
 Certifications and findings & Interleaved parent and child batches.\\
 Attachments and finding--attachment links & Require certification and finding records; payloads are selected from the reference file collection.\\
 RAG documents, clauses and embeddings & Regulation, document, clause and embedding dependency order; exact configured populations.\\
+Historical audit events & Follow generation of referenced users and evidence records.\\
 \bottomrule
 \end{tabularx}
 \end{minipage}\par
@@ -1619,41 +1644,11 @@ RAG documents, clauses and embeddings & Regulation, document, clause and embeddi
 \clearpage
 \begin{minipage}{\linewidth}
 \centering
-\begin{tikzpicture}[x=1cm,y=1cm,font=\small,>=Latex,
- entity/.style={draw=teal,fill=pale,rounded corners=2pt,align=center,minimum width=2.65cm,minimum height=0.85cm},
- dep/.style={->,thick,draw=teal}]
-\node[entity] (client) at (0,0) {Clients};
-\node[entity] (site) at (0,-1.7) {Sites};
-\node[entity] (user) at (3.15,0) {Users\\(inspectors)};
-\node[entity] (certifier) at (6.3,0) {Certifiers};
-\node[entity] (reg) at (9.45,0) {Regulations};
-\node[entity] (cert) at (3.15,-3.3) {Certifications};
-\node[entity] (rule) at (6.3,-3.3) {Rules};
-\node[entity] (finding) at (3.15,-5.0) {Findings};
-\node[entity] (attachment) at (0,-5.0) {Attachments};
-\node[entity] (link) at (1.575,-6.7) {Finding--\\attachment links};
-\node[entity] (doc) at (9.45,-1.7) {RAG documents};
-\node[entity] (clause) at (9.45,-3.3) {RAG clauses};
-\node[entity] (embed) at (9.45,-5.0) {RAG embeddings};
-\draw[dep] (client)--(site);
-\draw[dep] (site.south) |- (cert.west);
-\draw[dep] (user)--(cert);
-\draw[dep] (certifier.south) -- (6.3,-1.15) -| ([xshift=6mm]cert.north);
-\draw[dep] (reg.south west) -- (7.85,-1.9) -- (7.85,-2.4) -- (4.72,-2.4) |- (cert.east);
-\draw[dep] (7.85,-2.4) -| (rule.north);\fill[teal] (7.85,-2.4) circle (1.3pt);
-\draw[dep] (cert)--(finding);
-\draw[dep] (rule.south) |- (finding.east);
-\draw[dep] (cert.south west) -- (attachment.north east);
-\draw[dep] (finding.south) |- (link.east);
-\draw[dep] (attachment.south) |- (link.west);
-\draw[dep] (reg)--(doc);
-\draw[dep] (doc)--(clause);
-\draw[dep] (clause)--(embed);
-\end{tikzpicture}
-\captionof{figure}{Record generation dependencies. Arrows point from prerequisite records to dependent records; they represent generation dependencies, not a complete physical ER diagram. Finding--attachment links must associate records within the same certification. The regulatory retrieval branch comprises regulations, documents, clauses and embeddings.}\label{fig:generator-dependencies}
+\includegraphics[width=\linewidth]{figures/generation_dependencies.png}
+\captionof{figure}{Dataset generation execution order and principal dependencies. Numbered groups show the implemented orchestration; arrows represent generation prerequisites rather than a complete physical ER diagram.}\label{fig:generator-dependencies}
 \end{minipage}\par
 
-Figure~\ref{fig:generator-dependencies} complements Table~\ref{tab:generator-relational-groups}. Certifications reference a site, an inspector, a regulation and a compatible certifier. Findings reference both the certification and a rule of that certification's regulation. The diagram does not require the entire certification population to be generated before findings: the implementation interleaves their insertion batches. Attachment records depend on certifications; their links also depend on findings of the same certification. Attachment generation uses the validated reference file collection (Section~\ref{sec:dataset-files}). RAG generation follows the regulation--document--clause--embedding dependency chain.
+Figure~\ref{fig:generator-dependencies} complements Table~\ref{tab:generator-relational-groups}. Certifications reference a site, an inspector, a regulation and a compatible certifier. Findings reference both the certification and a rule of that certification's regulation. The diagram does not require the entire certification population to be generated before findings: the implementation interleaves their insertion batches. Attachment records depend on certifications; their links also depend on findings of the same certification. Attachment generation uses the validated reference file collection (Section~\ref{sec:dataset-files}). RAG generation follows the regulation--document--clause--embedding dependency chain. Historical audit generation follows evidence generation. Independent validation reads the populated database and associated artifacts before publication of the final manifest and figures.
 
 \textbf{Deterministic identifiers.} Clients receive sequential, checksum-valid synthetic Spanish company NIFs consisting of the prefix B, seven sequential digits and a calculated check digit. Uniqueness follows from the sequence without retaining previously generated identifiers. These identifiers are not checked against registered companies. Integer primary keys start at one and increase sequentially. Explicit allocation makes identifiers reproducible, permits foreign keys to be determined before insertion and avoids retrieving database-generated keys.
 
@@ -1685,25 +1680,15 @@ The generator constructs the reconciled certification and finding histograms bef
 
 \clearpage
 \subsubsection{Generator verification}\label{sec:generator-verification-status}
-Development-scale verification covers configuration and safety checks, transaction handling, statistical calibration and count preservation, identifier uniqueness, cardinalities, relationship compatibility, bounded insertion batches, roles and password verification, temporal and archive consistency, reproducibility and insertion failure handling. Isolated persistence tests use equivalent SQLite models; PostgreSQL-specific operations are covered by mocked safety and sequence checks. The RAG and historical audit generators have also been validated at development scale. Table~\ref{tab:generator-development-counts} records configured core relational targets, not independently captured database measurements.
+Independent validation reads the populated database rather than relying on generation counters. It checks configured populations, relationship bounds and statistics, identifiers, referential integrity, cross-entity constraints, roles, dates and archive state, RAG hashes and vector properties, audit references, and attachment catalogue and mapping consistency. Real storage additionally verifies file integrity and absence of orphans. Distribution comparisons use sample-size-aware warnings rather than formal statistical hypothesis tests.
+
+Independent validation of the medium-scale dataset, comprising 3.33 million database rows across 14 tables, confirmed that all configured populations, relationship means and cardinality bounds were satisfied, with no validation errors or warnings. The maximum absolute differences between theoretical and realized cumulative probabilities were below 2 percentage points for five of the seven relationship distributions and below 6.2 percentage points for the remaining two, which had only 150 parents each. The realized mean attachment size differed from the theoretical target by less than 0.5\%. Figure~\ref{fig:medium-findings-distribution} illustrates the agreement for a representative relationship. These results establish agreement with the synthetic model, not with observed TIC-company distributions or application performance.
 
 \begin{minipage}{\linewidth}
-\captionof{table}{Configured development dataset relational populations.}\label{tab:generator-development-counts}
-\small
-\begin{tabularx}{\linewidth}{Y r Y r}
-\toprule
-Entity & Target & Entity & Target\\
-\midrule
-Clients & 10 & Regulations & 2\\
-Sites & 11 & Rules & 60\\
-Users & 8 & Certifications & 154\\
-Inspectors (subset of users) & 3 & Findings & 1,540\\
-Certifiers & 10 & & \\
-\bottomrule
-\end{tabularx}
+\centering
+\includegraphics[width=0.93\linewidth]{figures/findings_per_certification.png}
+\captionof{figure}{Theoretical and realized findings per certification for 34,650 medium-stage certifications. The realized mean is exactly 10; the maximum cumulative probability difference is 0.74 percentage points. Reconstructed from the reported validation histogram.}\label{fig:medium-findings-distribution}
 \end{minipage}\par
-
-The physical reference-file validation and complete medium-stage attachment-to-file mapping are reported in Section~\ref{sec:dataset-files}. These results concern dataset construction and validation, not target-scale PostgreSQL storage or application performance measurements.
 
 \clearpage
 \section*{References}

@@ -70,7 +70,9 @@ An independent scalability extension of the original professional Compliance app
 
 The first phase targets self-managed infrastructure, followed by a planned AWS deployment and scaling study.
 
-**Current status:** Workload modelling, scalability, resilience and high-availability requirements, baseline architecture, incremental scaling methodology, workload specifications, synthetic dataset design, independent correctness verification and initial benchmarking/observability tools defined. Implementation, baseline measurements and architectural improvements are pending. The figures below are design targets, not measured production traffic or achieved performance results.
+**Current status:** Workload modelling, scalability and reliability requirements, baseline architecture and benchmark methodology are defined. The synthetic dataset generator has been implemented and independently validated on PostgreSQL at the full medium-business scale: 3,334,563 rows across 14 tables, with zero validation errors or warnings. PostgreSQL occupies 0.763 GB; the reported physical dataset totals 3.265 GB, representing 3.449 TB of logical attachments in simulated-storage mode. These are dataset-generation results, not application performance measurements.
+
+[Reproduce the scalability experiments](scalability/README.md) (installation, dataset preparation, validation and evidence).
 
 ### Workload and Data Volume
 
@@ -243,7 +245,7 @@ The synthetic dataset represents seven years of retained inspection history. The
 | Estimated physical database | 0.679 GB | 18.099 GB | 452.479 GB |
 | Estimated database excluding historical audits | 0.452 GB | 12.051 GB | 301.279 GB |
 
-These preliminary estimates use measured mean row sizes from a small sample and a planning multiplier of two for physical overhead. They are not measured sizes of the target datasets. WAL, temporary data and maintenance space are separate.
+The table retains the original planning estimates based on a small row-size sample and an overhead multiplier. Extrapolation from the measured medium relation sizes gives revised full-database projections of 20.136 GB (large) and 503.195 GB (multinational), or 305.047 GB for multinational excluding historical audits. These are projections, not measurements of larger datasets. WAL, temporary data and maintenance space are separate.
 
 **Relationships and record contents.** Variable relationship counts follow bounded, shifted negative binomial distributions (shape 2), with calibrated means and aggregate counts. Sites per client use a predominantly single-site population with a multi-site tail. On average, each site has 14 certifications, each certification has 10 findings and 20 attachments, and each attachment links to 1.5 distinct findings within its certification (at most five, limited by available findings). Each regulation has 30 rules and one RAG document with 100 clauses on average; each clause has one embedding. Regulation–certifier relationships are realized through certifications. Data use representative constraint-valid filler, a fixed reference date, uniform certification dates across seven years and deterministic archive rules; they do not attempt to reproduce real inspection narratives.
 
@@ -263,7 +265,7 @@ Every request undergoes lightweight response checks. Iterative tests investigate
 | AI and authentication | Accepted jobs and final outcomes, site associations, schemas, provider failure handling, expected login outcomes and independent JWT verification. |
 | Global integrity | At stage completion, reuse workload-specific checks to reconcile database and storage state, counts, relationships, audits and unfinished work. Confirmed security or integrity violations automatically fail the test. |
 
-Independent seeds control database and file generation, record and user selection, arrival jitter, mixed category selection, burst scheduling and provider simulation. The manifest identifies configuration, generator version, seeds, reference date, actual sizes, counts, distributions and payload hashes. Initial database and storage state are restored, residual work cleared and applicable caches reset before stabilization for each independent run. The generator is designed for bounded memory, batched inserts, modular generation, validation and progress reporting; it bypasses API and service layers using the application's SQLAlchemy models and operates only on a designated test database.
+Independent seeds control database and file generation, record and user selection, arrival jitter, mixed category selection, burst scheduling and provider simulation. The manifest identifies configuration, generator version, seeds, reference date, actual sizes, counts, distributions and payload hashes. Initial database and storage state are restored, residual work cleared and applicable caches reset before stabilization for each independent run. The generator uses bounded SQLAlchemy Core batch inserts against the application schema and operates only on a designated test database. It independently validates initial counts, relationships, distributions and artifact integrity; the reproducibility README documents generation, validation and confirmed cleanup.
 
 ### Benchmarking and Observability Tools
 
@@ -288,7 +290,7 @@ Initial experiments target a single Intel Core i5-1235U laptop (10 cores, 12 log
 
 - **Medium and large:** full modelled database counts, with physical attachment volume reduced to fit the budget.
 - **Multinational individual short tests:** relevant counts and dependencies maximized within available capacity, retaining full counts where feasible.
-- **Multinational integrated tests:** up to 100 GB database and 50 GB attachment data. Historical audit rows are omitted to preserve space for operational records (historical audit queries are outside the workload); new audit events are retained. The non-audit database estimate implies an upper fraction of approximately 33% before growth allowance. Additional smaller datasets help reveal nonlinear trends.
+- **Multinational integrated tests:** up to 100 GB database and 50 GB attachment data. Historical audit rows are omitted to preserve space for operational records (historical audit queries are outside the workload); new audit events are retained. The full projected non-audit database exceeds the 100 GB allocation; explicit experiment-specific counts are selected within the available capacity and growth allowance. Additional smaller datasets help reveal nonlinear trends.
 
 | Limitation | Implication |
 | --- | --- |
@@ -304,7 +306,8 @@ Initial experiments target a single Intel Core i5-1235U laptop (10 cores, 12 log
 | Mixed extended-peak coverage | Standard mixed tests do not establish simultaneous 10 min peak capacity; the profile remains an optional diagnostic. |
 | Seeded workloads | Intended submissions are reproducible, not exact concurrent execution or commit order. |
 
-Implementation, exact AI simulation parameters and empirical benchmark results remain pending. The full case study contains the detailed distributions, workload rules, verification coverage and limitations.
+The full case study contains the detailed distributions, workload rules, verification coverage and limitations. Initial dataset validation is distinct from application benchmark reconciliation.
+
 
 ### Case Study
 
