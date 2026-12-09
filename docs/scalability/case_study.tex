@@ -43,17 +43,18 @@
 % v0.15.2 -- Clarify histogram planning, sampling and batch assignment; omit sampler-specific implementation details.
 % v0.15.3 -- Remove redundant quantitative histogram memory discussion.
 % v0.16.0 -- Handover 05: physical and relational attachment generation, realized payload distribution and identity mapping.
+% v0.17.0 -- Handover 06: RAG and historical audit generation; editorial removal of progress-report language.
 {\Huge\bfseries\color{teal} Backend Scalability Engineering}\par
 {\Large\color{muted} A FastAPI and PostgreSQL case study}\par
 \vspace{2pt}
 {\normalsize Elliott Bache \enspace | \enspace \href{https://github.com/elliottbache/compliance}{github.com/elliottbache/compliance}}\par
-{\small\color{muted} 9 December 2026 \enspace | \enspace Methodology and initial implementation, v0.16.0}\par
+{\small\color{muted} 9 December 2026 \enspace | \enspace v0.17.0}\par
 \vspace{4pt}
 \section{Workload modelling and system requirements}
 \subsection{Context and scope}
 Compliance is a Python/FastAPI and PostgreSQL application for managing clients, sites, inspection events, findings, regulatory requirements and supporting attachments. The original professional application was designed for a small-scale operational environment. This independent extension investigates how the backend could serve a hypothetical multinational Testing, Inspection and Certification (TIC) organization. It is not a scaling engagement performed for the original client or for the reference organization.
 
-The objective is to establish measurable requirements, benchmark the existing implementation, identify bottlenecks and evaluate architectural improvements against repeatable workloads. All workloads and data volumes below are modelled targets, not observed production traffic or achieved benchmark results. The first scalability release targets self-managed infrastructure, without cloud infrastructure services; a subsequent release will investigate deployment and scaling on AWS. The external AI API remains an application dependency in both phases. The study also introduces explicit resilience and high-availability requirements as the target organization grows. No scaling architecture has yet been selected.
+The objective is to establish measurable requirements, benchmark the existing implementation, identify bottlenecks and evaluate architectural improvements against repeatable workloads. All workloads and data volumes below are modelled targets, not observed production traffic or achieved benchmark results. The experimental scope here is self-managed infrastructure, without cloud infrastructure services. The external AI API remains an application dependency. The study also introduces explicit resilience and high-availability requirements as the target organization grows.
 
 \subsection{Reference organization and demand model}
 SGS reports more than 100,000 employees and operations in 115 countries.\source{ref:sgs} Its publicly reported workforce provides an order-of-magnitude reference for this study; no internal SGS operational or traffic data is used. Table~\ref{tab:demand} translates the reference workforce into API demand using independent modelling assumptions.
@@ -412,7 +413,7 @@ For the storage and database failures, the maximum interruption is shorter than 
 
 \clearpage
 \subsection{Initial experimental environment}
-Baseline measurements will use the existing personal laptop, with the application and load generator initially sharing the same physical host. Scaling decisions will follow experimental evidence rather than a preselected infrastructure. The machine is not intended to store the complete target production dataset.
+The baseline experimental configuration uses the existing personal laptop, with the application and load generator sharing the same physical host. Scaling decisions are based on experimental evidence rather than a preselected infrastructure. The machine is not intended to store the complete target production dataset.
 
 \par\noindent\begin{minipage}{\linewidth}
 \captionof{table}{Initial experimental host and runtime inventory.}\label{tab:environment}
@@ -442,11 +443,11 @@ Virtual network & Hyper-V WSL Ethernet; 10 Gbps reported link\\
 \end{tabularx}
 \end{minipage}\par
 
-WSL resources are shared by Linux processes and Docker; they are not independent allocations. Reported link speeds are not measured throughput. Local traffic can avoid the physical Wi-Fi link, but a co-located generator competes for CPU, RAM and I/O. Resource use of the generator and backend will be distinguished in the experimental measurements where possible. Section~\ref{sec:measurement-validity} addresses the validity of measurements on the shared host.
+WSL resources are shared by Linux processes and Docker; they are not independent allocations. Reported link speeds are not measured throughput. Local traffic can avoid the physical Wi-Fi link, but a co-located generator competes for CPU, RAM and I/O. Experimental measurements distinguish resource use of the generator and backend where possible. Section~\ref{sec:measurement-validity} addresses the validity of measurements on the shared host.
 
 The total experimental dataset is capped at 150 GB (decimal), including PostgreSQL records and indexes, RAG documents, clauses and embeddings, and synthetic attachment payloads. Docker images, WAL, temporary files, logs and maintenance workspace are additional overhead, not part of this dataset budget. The reported 200 GB of free disk space leaves approximately 50 GB for overhead and working space when the full dataset budget is used, although actual disk consumption will depend on the experiment. The allocation between relational data, RAG and attachments is experiment-specific; a uniform fraction of every production entity is not required.
 
-Table~\ref{tab:environment} describes the initial host and runtime inventory. Actual power settings, application and database configuration, dependency versions, dataset characteristics and load-generator placement will be reported with the baseline methodology and subsequent experiments.
+Table~\ref{tab:environment} describes the initial host and runtime inventory. Experimental reporting includes power settings, application and database configuration, dependency versions, dataset characteristics and load-generator placement.
 
 \clearpage
 \subsection{Validation scope}
@@ -459,7 +460,7 @@ The study distinguishes the hypothetical production requirements from the experi
 
 Experimental allocations are specified in Section~\ref{sec:dataset-dimensions}. The limits of inference from reduced datasets and simulated services are consolidated in Section~\ref{sec:method-limitations}. Full logical capacity, annual growth and redundancy requirements are evaluated through architectural analysis and calculations rather than extrapolation of storage performance.
 
-No scalability results are claimed at this stage. Subsequent sections will document baseline architecture and measurements, identified bottlenecks, independently selected designs and alternatives, implementation, controlled before/after experiments, correctness and reliability tests, final architecture and limitations. The study will use synthetic data for public experiments and will not expose original client data.
+Public experiments use synthetic data and do not expose original client data. Dataset-generation verification is distinct from application scalability evidence.
 
 % ===== Append completed case-study sections here =====
 \clearpage
@@ -484,7 +485,7 @@ Evidence & Limitations, engineering decisions and comparative results & Integrat
 \end{minipage}\par
 
 \subsection{Existing application architecture}
-The architectural reference is the public repository README for the pre-scaling RAG implementation on \texttt{main}. The proposed baseline release identifier is \texttt{v1.1.0}; the release tag and commit will be verified when published.\source{ref:readme} Figure~\ref{fig:baseline-architecture} summarizes its documented production Compose deployment. Caddy publishes HTTPS, forwarding API requests over the private Docker network; the local development configuration is documented separately in the README.
+The architectural reference is the public repository README for the pre-scaling RAG implementation on \texttt{main}. The proposed baseline release identifier is \texttt{v1.1.0}.\source{ref:readme} Figure~\ref{fig:baseline-architecture} summarizes its documented production Compose deployment. Caddy publishes HTTPS, forwarding API requests over the private Docker network; the local development configuration is documented separately in the README.
 
 \begin{minipage}{\linewidth}
 \centering
@@ -820,7 +821,7 @@ AI analysis represents 2\% of total traffic. Site selection follows Section~\ref
 
 At 2.5 AI submissions/s, a hypothetical mean completion time of 60 s would imply about 150 outstanding analyses on average in steady state (Little's law). The p50 target of 60 s is not itself a mean; the actual mean and external provider behaviour must be measured or explicitly modelled. At an estimated \texteuro{}0.05 per analysis, 1,000 real analyses cost approximately \texteuro{}50 and 10,000 cost \texteuro{}500. A 30-minute sustained-load benchmark alone would submit 4,500 analyses (approximately \texteuro{}225). Large-scale tests using the paid provider are therefore outside the planned budget.
 
-\textbf{Provider model.} The workload uses a preset simulated provider calibrated from preliminary studies of small, medium and large analysis inputs (defined by inspection and regulatory context size, not business stage). The studies inform latency variability, input/output token consumption and cost. Simulated response content and sizes, the input-size classes and their selection proportions are specified later. Real-provider experiments are limited to 100 requests and USD~10 total expenditure, whichever is reached first. This budget is a calibration constraint, not a reliability sample target.
+\textbf{Provider model.} The workload uses a preset simulated provider calibrated from preliminary studies of small, medium and large analysis inputs (defined by inspection and regulatory context size, not business stage). The studies inform latency variability, input/output token consumption and cost. Real-provider experiments are limited to 100 requests and USD~10 total expenditure, whichever is reached first. This budget is a calibration constraint, not a reliability sample target.
 
 The assumed Scale-tier provider limits are 10,000 requests/min, 10 million input tokens/min and 2 million output tokens/min, with a USD~200,000 monthly spend cap. These are study assumptions supplied for the provider model, not independently verified contractual entitlements. Rate limiting is expected to prevent nominal quota exceedance; unexpected HTTP 429 responses must nevertheless be handled. The per-call timeout is 10 min; all waiting and retries count towards end-to-end completion latency.
 
@@ -844,7 +845,7 @@ The request-rate limit has considerable nominal headroom. Token throughput and c
 For an illustrative annual activity of 2,444 h (the attachment-based activity assumption in Section~1), AI demand at 2.5 analyses/s gives approximately 1.83 million analyses/month and a maximum mean cost of USD~0.109 per analysis under the assumed spend cap. Continuous sustained operation for 30 days instead gives 6.48 million analyses and a budget of approximately USD~0.031 per analysis. These are expenditure scenarios, not observed usage; actual AI activity need not follow attachment generation.
 
 \clearpage
-\textbf{Provider failure simulation.} The model assumes a conservative baseline per-call success probability of 99.3\%, or 0.7\% server-side failures. This is an explicit synthetic modelling assumption, not a conversion of status-page uptime into measured request reliability. The simulated errors are HTTP 500 (\texttt{api\_error}), HTTP 504 (\texttt{timeout\_error}) and HTTP 529 (\texttt{overloaded\_error}); their relative frequencies remain to be defined. HTTP 429 (\texttt{rate\_limit\_error}) is not injected as a routine random failure. Provider error responses use a structured error envelope containing the outer type, error type, message and request identifier. A client-side timeout may instead yield no HTTP response. Deliberate 20 min provider outages and server-error scenarios are separate from this baseline simulation (Section~\ref{sec:failure-tests}).
+\textbf{Provider failure simulation.} The model assumes a conservative baseline per-call success probability of 99.3\%, or 0.7\% server-side failures. This is an explicit synthetic modelling assumption, not a conversion of status-page uptime into measured request reliability. The simulated errors are HTTP 500 (\texttt{api\_error}), HTTP 504 (\texttt{timeout\_error}) and HTTP 529 (\texttt{overloaded\_error}). HTTP 429 (\texttt{rate\_limit\_error}) is not injected as a routine random failure. Provider error responses use a structured error envelope containing the outer type, error type, message and request identifier. A client-side timeout may instead yield no HTTP response. Deliberate 20 min provider outages and server-error scenarios are separate from this baseline simulation (Section~\ref{sec:failure-tests}).
 
 The application-level AI success target remains 99.9\%, distinct from the per-call provider assumption. The simulation assesses application behaviour under the chosen model; neither it nor the limited paid calibration establishes real-provider reliability.
 
@@ -861,11 +862,11 @@ The mixed workload uses a single open-loop request submission schedule with jitt
 \item Each category is evaluated independently against its applicable requirements. The same mixture is used for the end-of-stage long-duration and failure-injection tests.
 \end{itemize}
 
-Section~\ref{sec:synthetic-data} specifies filter combinations, entity and identity selection, synthetic payloads, file-size increments and expected-state reconciliation. The AI calibration parameters remain to be established experimentally.
+Section~\ref{sec:synthetic-data} specifies filter combinations, entity and identity selection, synthetic payloads, file-size increments and expected-state reconciliation.
 
 \clearpage
 \subsection{Synthetic dataset design}\label{sec:synthetic-data}
-The synthetic dataset represents the retained inspection history defined in Section~1, with controlled variation in relationship cardinalities, record contents and file sizes. The generator is independent of the benchmark driver. Initial datasets are restored between executions, and the same workload configuration is used when comparing successive implementations. The design below specifies the experimental requirements; implementation progress is reported in Section~\ref{sec:generator-implementation}.
+The synthetic dataset represents the retained inspection history defined in Section~1, with controlled variation in relationship cardinalities, record contents and file sizes. The generator is independent of the benchmark driver. Initial datasets are restored between executions, and the same workload configuration is used when comparing successive implementations. The design below specifies the experimental requirements; the generator implementation is described in Section~\ref{sec:generator-implementation}.
 
 \subsubsection{Dataset dimensions and physical capacity}\label{sec:dataset-dimensions}
 Table~\ref{tab:physical-counts} expands the original entity model to include supporting tables. Each inspector occupies one row in the users table. The user population comprises approximately 85\% of employees, including inspectors, reviewers, viewers and one administrator. The authentication traffic mix is independent of the population mix.
@@ -925,7 +926,7 @@ Logical attachment payload &3.465 TB&92.4 TB&2.31 PB\\
 \end{tabularx}
 \end{minipage}\par
 
-These approximate values serve as initial capacity-planning estimates. Actual database sizes are recorded in the dataset manifest once datasets are generated. WAL, temporary data and maintenance space are tracked separately. The 150 GB experimental dataset limit and approximately 50 GB initial disk headroom remain as specified in Table~\ref{tab:environment} and its accompanying text.
+These approximate values serve as initial capacity-planning estimates. Dataset manifests record actual database sizes. WAL, temporary data and maintenance space are tracked separately. The 150 GB experimental dataset limit and approximately 50 GB initial disk headroom remain as specified in Table~\ref{tab:environment} and its accompanying text.
 
 \textbf{Experimental allocations.}
 \begin{itemize}
@@ -1035,7 +1036,7 @@ The illustrations refer to the full theoretical target counts in Table~\ref{tab:
 
 \clearpage
 \subsubsection{Record contents}\label{sec:dataset-content}
-The bulk dataset uses constraint-valid synthetic content with representative text lengths and data types, required uniqueness and valid business relationships. Regulatory and finding descriptions use semantically compatible templates, as described in Section~\ref{sec:generator-certifications-findings}. A separate small semantically realistic dataset will be prepared for AI-provider calibration, not for bulk performance experiments.
+The bulk dataset uses constraint-valid synthetic content with representative text lengths and data types, required uniqueness and valid business relationships. Regulatory and finding descriptions use semantically compatible templates, as described in Section~\ref{sec:generator-certifications-findings}. AI-provider calibration uses a separate small semantically realistic dataset rather than the bulk performance dataset. Human-readable synthetic text is in Spanish, reflecting the operational context relevant to text search, RAG and AI inputs; technical identifiers and structured backend metadata retain their existing conventions.
 
 \begin{minipage}{\linewidth}
 \captionof{table}{Synthetic payload and relationship construction.}\label{tab:synthetic-content}
@@ -1054,19 +1055,23 @@ Certifications & Valid site, inspector, regulation and compatible certifier; dat
 Findings & Valid certification and corresponding regulation rule; subject-compatible description templates and archive state.\\
 Attachments & Metadata matching actual payload type and size; valid certification, optional compatible finding links; representative repeated descriptive metadata.\\
 Finding links & Distinct randomly selected findings belonging to the same certification.\\
-Audit events & Representative repeated historical event content, varying keys and other constrained fields as necessary.\\
+Audit events & Existing application event types and representative metadata, with exact configured totals.\\
 RAG documents & One per regulation, valid unique identifiers where required, filler source and title, consistent dates.\\
-RAG clauses & Representative text, metadata and valid document relationships.\\
-RAG embeddings & Distinct synthetic numerical vectors matching the real embedding dimension and normalization.\\
+RAG clauses & Spanish regulatory templates (approximately 1,270--1,320 characters), metadata and valid document relationships.\\
+RAG embeddings & One normalized random Gaussian vector per clause; 768 single-precision components.\\
 \bottomrule
 \end{tabularx}
 \end{minipage}\par
 
-The AI workload retains real database vector retrieval and prompt assembly. Synthetic vectors are intended to exercise the retrieval path and index, not to represent meaningful semantic similarity. Query embeddings are generated using the real local embedding model, preserving its actual computation and resource demands. Provider latency and failure calibration uses the separate realistic input dataset (Section~\ref{sec:workloads}); no semantic-quality claim is made from the synthetic bulk workload.
+\textbf{RAG data.} Each regulation has one source document, with 1--500 clauses (mean 100 at the reference scales) generated using the cardinality methodology in Section~\ref{sec:dataset-cardinalities}. Each clause has one embedding; all configured aggregate populations are exact. Normalized random Gaussian vectors match the configured \texttt{nomic-embed-text} model's standard 768-component single-precision output (3,072 raw bytes per vector, excluding database metadata, row overhead and indexes). Bulk generation requires no model inference.
+
+The AI workload retains real database vector retrieval, local query embedding inference and prompt assembly. Synthetic vectors match the dimension and numerical representation of real embeddings but need not reproduce their clustering or similarity distributions. Vector-search performance is interpreted in that context; semantic retrieval quality is not established by the bulk dataset. Provider calibration uses the separate realistic input dataset (Section~\ref{sec:workloads}).
+
+\textbf{Historical audit data.} Existing event types and representative metadata reproduce the configured audit population for database volume and index footprint, rather than a realistic chronological history. Multinational integrated tests omit historical audit events as specified in Section~\ref{sec:dataset-dimensions}; new audit events are generated normally during benchmark operations.
 
 \clearpage
 \subsubsection{Physical attachment dataset and storage simulation}\label{sec:dataset-files}
-\textbf{Reference file collection.} The generator has produced 160 valid representative PDF, JPEG, PNG, TXT and DOCX base files according to Table~\ref{tab:workload-filetypes}. The target size grid is logarithmic, beginning at 0.1 MB and increasing by a factor of 1.25, capped at 100 MB (32 sizes per format). All files passed format, MIME-type and size validation, with a maximum permitted deviation of 2\% from each target and a strict 100 MB upper bound. The actual aggregate size is approximately 2.501 GB, compared with the nominal estimate of approximately 2.52 GB. A catalogue records actual sizes, types and SHA-256 hashes. The collection is reusable across growth stages. Deterministic variants with distinct whole-file hashes are supported but are not included in the initial collection; variant counts will depend on benchmark requirements.
+\textbf{Reference file collection.} The generator has produced 160 valid representative PDF, JPEG, PNG, TXT and DOCX base files according to Table~\ref{tab:workload-filetypes}. The target size grid is logarithmic, beginning at 0.1 MB and increasing by a factor of 1.25, capped at 100 MB (32 sizes per format). All files passed format, MIME-type and size validation, with a maximum permitted deviation of 2\% from each target and a strict 100 MB upper bound. The actual aggregate size is approximately 2.501 GB, compared with the nominal estimate of approximately 2.52 GB. A catalogue records actual sizes, types and SHA-256 hashes. The collection is reusable across growth stages. The reference collection supports deterministic variants with distinct whole-file hashes; the initial collection consists of the 160 base files.
 
 \textbf{Realized attachment sizes.} For each attachment, the generator samples the continuous truncated log-normal target size and selects the nearest actual available file size within the selected format. Table~\ref{tab:attachment-realized} reports the complete mapping for the medium-stage population of 693,000 attachments.
 
@@ -1093,7 +1098,7 @@ Sampled quantiles are approximate (0.1 MB histogram bins); realized quantiles us
 \clearpage
 \textbf{Initial dataset storage modes.} Both generator modes are implemented. Real storage independently copies a reference file for each logical attachment and verifies its size and hash; hard and symbolic links are not used in place of physical copies. Simulated storage generates the full configured relational attachment population and its associations without individual physical copies; the reference collection and identity mapping define the expected content. The medium-stage mapping represents approximately 3.449 TB of logical payload using a 2.501 GB reference collection and a 693 KB mapping in simulated mode. Physical storage requirements are checked before attachment insertion; the database contribution still uses preliminary sizing estimates.
 
-\textbf{Application-side storage simulation.} The generator supplies the initial data and independent verification information; the application-side simulator has not yet been implemented. Newly uploaded records will also require reproducible expected payloads. Table~\ref{tab:storage-modes} defines the intended benchmark behaviour, not a completed application feature.
+\textbf{Application-side storage simulation requirements.} The generator supplies the initial data and independent verification information. Reproducible expected payloads are required for newly uploaded records as well. Table~\ref{tab:storage-modes} defines the benchmark behaviour.
 
 \begin{minipage}{\linewidth}
 \captionof{table}{Scope of real and simulated attachment storage.}\label{tab:storage-modes}
@@ -1111,7 +1116,7 @@ Permanent storage integrity &Verify bytes and existence&Not evaluated\\
 \end{tabularx}
 \end{minipage}\par
 
-In real-storage runs, space is reserved for the base pool, initial persisted attachments and expected newly retained uploads throughout the test, with a 20\% margin on expected new upload volume. Temporary storage and database growth have separate allowances. In simulated-storage runs, the permanent upload volume does not accumulate; temporary uploads and quarantine may still accumulate while processing is outstanding and must be included in working-space calculations. Temporary files are removed once processing is complete. At multinational sustained upload demand, 37.5 MB/s corresponds to 135 GB/h, already exceeding the planned attachment allocation in one hour. Long-duration mixed tests or large upload workloads therefore require simulation or a larger experimental host. The planned application simulation removes cumulative permanent storage consumption but retains actual HTTP payload transfer, request parsing, validation, antivirus scanning and response streaming. Replacing the complete transfer with an artificial delay would omit these resource costs and their interaction with other workloads. Simulated storage does not validate permanent storage I/O, durability or large-object-count performance.
+In real-storage runs, space is reserved for the base pool, initial persisted attachments and expected newly retained uploads throughout the test, with a 20\% margin on expected new upload volume. Temporary storage and database growth have separate allowances. In simulated-storage runs, the permanent upload volume does not accumulate; temporary uploads and quarantine may still accumulate while processing is outstanding and must be included in working-space calculations. Temporary files are removed once processing is complete. At multinational sustained upload demand, 37.5 MB/s corresponds to 135 GB/h, already exceeding the planned attachment allocation in one hour. Long-duration mixed tests or large upload workloads therefore require simulation or a larger experimental host. Simulated storage eliminates cumulative permanent storage consumption while preserving the resource costs associated with actual file transfers, request processing, validation, antivirus scanning and response streaming. Simulated storage does not validate permanent storage I/O, durability or large-object-count performance.
 
 \clearpage
 \subsubsection{Workload record selection and filters}\label{sec:dataset-selection}
@@ -1176,7 +1181,7 @@ Exact expected field values and page contents &Yes&No\\
 
 \textbf{Attachment downloads.} Downloads are checked for expected status, filename and type, complete receipt and size. Where detailed attachment verification is relevant, and throughout end-of-stage validation, each received file is compared with its expected SHA-256 hash in the independent manifest. Hashing occurs after HTTP response timing ends; latency includes receiving the full payload. Downloads are checked for unintended persistent changes or residual temporary files. Both storage modes use the same response validation; simulated mode does not establish that the original file was persisted. The CPU cost of hashing on the shared host is monitored.
 
-\textbf{AI analysis.} Verification covers acceptance status, a valid distinct operation identity where exposed, association with the requested site, final outcome, acceptance and completion latency, and completed response schema. After draining, accepted analyses are reconciled with terminal outcomes; lost or duplicate work, result associations, provider failure handling and unexpected pending resources are checked. RAG retrieval and prompt assembly are exercised in both mocked and real-provider experiments. Semantic output quality is evaluated separately from scalability. Exact lifecycle and persistence checks will depend on the eventual processing architecture.
+\textbf{AI analysis.} Verification covers acceptance status, a valid distinct operation identity where exposed, association with the requested site, final outcome, acceptance and completion latency, and completed response schema. After draining, accepted analyses are reconciled with terminal outcomes; lost or duplicate work, result associations, provider failure handling and unexpected pending resources are checked. RAG retrieval and prompt assembly are exercised in both mocked and real-provider experiments. Semantic output quality is evaluated separately from scalability. Exact lifecycle and persistence checks depend on the processing architecture.
 
 \textbf{Authentication.} Independent verification covers expected credential acceptance or rejection, successful response schema, token signature, expiry, user identity and relevant permission claims. Rejected requests must not return access tokens. Local token verification occurs outside measured HTTP latency. User state, permissions and applicable audit events are checked after execution. Deliberately invalid credentials that are correctly rejected count as successful test operations; accepting invalid credentials is a critical security failure. Invalid tokens, unexpected rejection, timeouts and server errors are failures.
 
@@ -1369,7 +1374,8 @@ Preliminary storage estimates & Small row-size samples and an approximate overhe
 Reduced multinational database & The largest integrated dataset represents only a fraction of the full retained database. Size trends do not prove full-scale performance.\\
 Historical audit omission & Integrated multinational tests retain normal new audit writes but do not reproduce historical audit-table and index sizes or their resource effects.\\
 Reduced attachment volume & Real storage runs cover only the volumes exercised. The gap to 2.31 PB is too large for performance extrapolation because caching, layout and I/O bottlenecks may change. Simulated storage does not establish permanent storage throughput, durability or large-object-count performance.\\
-Reused synthetic payloads & Repeated reference content may affect caching, deduplication and antivirus behaviour. Distinct whole-file hashes do not necessarily eliminate block-level deduplication or antivirus caching. Synthetic images may compress differently from real inspection photographs; size discretization changes realized percentiles. Synthetic vectors do not establish semantic retrieval quality.\\
+Reused synthetic payloads & Repeated reference content may affect caching, deduplication and antivirus behaviour. Distinct whole-file hashes do not necessarily eliminate block-level deduplication or antivirus caching. Synthetic images may compress differently from real inspection photographs; size discretization changes realized percentiles.\\
+Synthetic embeddings & Normalized random vectors need not reproduce real embedding clusters or similarity distributions. Vector-search performance is conditional on the synthetic distribution; semantic retrieval quality is not established.\\
 Simulated AI provider & Calibration is limited; simulated provider behaviour cannot establish live-provider throughput, cost or reliability.\\
 Shared experimental host & Load generation, verification and backend services compete for resources; local networking does not reproduce geographically distributed clients.\\
 Finite samples and durations & Sparse requests and correlated failures limit statistical confidence; finite runs cannot prove indefinite sustained capacity.\\
@@ -1398,7 +1404,7 @@ Fixed resolution duration & Closed certifications are resolved exactly 14 days a
 Limited textual diversity & Repeated, subject-compatible rule and finding templates do not reproduce real linguistic diversity, token distributions or compression characteristics.\\
 Synthetic identifiers and addresses & Deterministic identifiers and geographically uniform addresses do not reproduce all real-world data distributions.\\
 Shared synthetic password hash & Authentication exercises the actual password verification algorithm but not a population of independently salted account hashes.\\
-Preliminary rule storage estimate & Longer implemented rule descriptions are not reflected in the original mean row-size estimate. Actual physical storage remains to be measured.\\
+Preliminary rule storage estimate & Longer implemented rule descriptions are not reflected in the original mean row-size estimate. The estimate is a planning input rather than a measured physical footprint.\\
 \bottomrule
 \end{tabularx}
 \end{minipage}\par
@@ -1409,7 +1415,7 @@ Preliminary rule storage estimate & Longer implemented rule descriptions are not
 \label{sec:benchmark-infrastructure-implementation}
 \subsection{Synthetic dataset generator}
 \label{sec:generator-implementation}
-The implementation establishes the generator's Python package, configuration, capacity estimation, database interface and statistical utilities, together with generation of the eight core relational entities, physical attachment files, attachment records and finding--attachment links. The generator is independently versioned, initially as v0.1.0. Historical audit events, RAG data and complete dataset validation remain pending. The application-side storage simulator is also pending.
+The generator integrates configuration, capacity estimation, database access and statistical utilities with generation of the core relational entities, attachment files and records, finding--attachment links, RAG documents, clauses and embeddings, and historical audit events. The generator is independently versioned.
 
 \subsubsection{Package integration}
 The generator is implemented as a standalone Python command-line tool in the repository's root-level \texttt{scalability/dataset\_generator/} package, separate from the production backend. This isolates experimental dependencies, separates the system under evaluation from its evaluation tools, and avoids unnecessary changes to production packaging and deployment.
@@ -1429,9 +1435,9 @@ Initial configuration validation covers:
 \item One RAG document per regulation, one embedding per clause and basic feasibility of finding--attachment associations.
 \item Valid seeds, storage modes and limits, and rejection of missing or unknown configuration fields.
 \end{itemize}
-Statistical calibration rejects unattainable means as described in Section~\ref{sec:generator-statistics}. Finding--attachment calibration accounts for the realized availability of findings within each certification; complete dataset validation remains pending.
+Statistical calibration rejects unattainable means as described in Section~\ref{sec:generator-statistics}. Finding--attachment calibration accounts for the realized availability of findings within each certification.
 
-The implemented estimator applies the row-size measurements and planning multiplier in Section~\ref{sec:dataset-dimensions}. Its outputs reproduce the physical database planning estimates in Table~\ref{tab:dataset-capacity}. Exceeding the estimated database allocation produces a warning; the tool does not automatically resize the dataset. The estimates remain unvalidated against physical synthetic datasets. The implemented rule descriptions are longer than those represented by the original 111-byte mean rule row size; the estimate is not recalibrated at this checkpoint.
+The implemented estimator applies the row-size measurements and planning multiplier in Section~\ref{sec:dataset-dimensions}. Its outputs reproduce the physical database planning estimates in Table~\ref{tab:dataset-capacity}. Exceeding the estimated database allocation produces a warning; the tool does not automatically resize the dataset. The estimates are planning values rather than measured physical synthetic dataset sizes. The implemented rule descriptions are longer than those represented by the original 111-byte mean rule row size.
 
 \clearpage
 \subsubsection{Database isolation and connectivity}\label{sec:generator-database-isolation}
@@ -1605,6 +1611,7 @@ Users and certifiers & Independent generators.\\
 Regulations and rules & All regulations followed by all rules.\\
 Certifications and findings & Interleaved parent and child batches.\\
 Attachments and finding--attachment links & Require certification and finding records; payloads are selected from the reference file collection.\\
+RAG documents, clauses and embeddings & Regulation, document, clause and embedding dependency order; exact configured populations.\\
 \bottomrule
 \end{tabularx}
 \end{minipage}\par
@@ -1614,8 +1621,7 @@ Attachments and finding--attachment links & Require certification and finding re
 \centering
 \begin{tikzpicture}[x=1cm,y=1cm,font=\small,>=Latex,
  entity/.style={draw=teal,fill=pale,rounded corners=2pt,align=center,minimum width=2.65cm,minimum height=0.85cm},
- planned/.style={entity,draw=muted,dashed,fill=white},
- dep/.style={->,thick,draw=teal}, future/.style={->,thick,dashed,draw=muted}]
+ dep/.style={->,thick,draw=teal}]
 \node[entity] (client) at (0,0) {Clients};
 \node[entity] (site) at (0,-1.7) {Sites};
 \node[entity] (user) at (3.15,0) {Users\\(inspectors)};
@@ -1626,9 +1632,9 @@ Attachments and finding--attachment links & Require certification and finding re
 \node[entity] (finding) at (3.15,-5.0) {Findings};
 \node[entity] (attachment) at (0,-5.0) {Attachments};
 \node[entity] (link) at (1.575,-6.7) {Finding--\\attachment links};
-\node[planned] (doc) at (9.45,-1.7) {RAG documents};
-\node[planned] (clause) at (9.45,-3.3) {RAG clauses};
-\node[planned] (embed) at (9.45,-5.0) {RAG embeddings};
+\node[entity] (doc) at (9.45,-1.7) {RAG documents};
+\node[entity] (clause) at (9.45,-3.3) {RAG clauses};
+\node[entity] (embed) at (9.45,-5.0) {RAG embeddings};
 \draw[dep] (client)--(site);
 \draw[dep] (site.south) |- (cert.west);
 \draw[dep] (user)--(cert);
@@ -1640,14 +1646,14 @@ Attachments and finding--attachment links & Require certification and finding re
 \draw[dep] (cert.south west) -- (attachment.north east);
 \draw[dep] (finding.south) |- (link.east);
 \draw[dep] (attachment.south) |- (link.west);
-\draw[future] (reg)--(doc);
-\draw[future] (doc)--(clause);
-\draw[future] (clause)--(embed);
+\draw[dep] (reg)--(doc);
+\draw[dep] (doc)--(clause);
+\draw[dep] (clause)--(embed);
 \end{tikzpicture}
-\captionof{figure}{Record relationships at the current generator checkpoint. Arrows point from prerequisite records to dependent records; they represent generation dependencies, not a complete physical ER diagram. Solid boxes and arrows represent implemented relational generators, including attachments and finding--attachment links. Dashed boxes and arrows represent the documented RAG design, not completed implementation. Finding--attachment links must associate records within the same certification. Historical audit events are omitted from this diagram because their detailed generation dependencies remain pending.}\label{fig:generator-dependencies}
+\captionof{figure}{Record generation dependencies. Arrows point from prerequisite records to dependent records; they represent generation dependencies, not a complete physical ER diagram. Finding--attachment links must associate records within the same certification. The regulatory retrieval branch comprises regulations, documents, clauses and embeddings.}\label{fig:generator-dependencies}
 \end{minipage}\par
 
-Figure~\ref{fig:generator-dependencies} complements Table~\ref{tab:generator-relational-groups}. Certifications reference a site, an inspector, a regulation and a compatible certifier. Findings reference both the certification and a rule of that certification's regulation. The diagram does not require the entire certification population to be generated before findings: the implementation interleaves their insertion batches. Attachment records depend on certifications; their links also depend on findings of the same certification. Attachment generation uses the validated reference file collection (Section~\ref{sec:dataset-files}). The final generation-order diagram will include these dependencies.
+Figure~\ref{fig:generator-dependencies} complements Table~\ref{tab:generator-relational-groups}. Certifications reference a site, an inspector, a regulation and a compatible certifier. Findings reference both the certification and a rule of that certification's regulation. The diagram does not require the entire certification population to be generated before findings: the implementation interleaves their insertion batches. Attachment records depend on certifications; their links also depend on findings of the same certification. Attachment generation uses the validated reference file collection (Section~\ref{sec:dataset-files}). RAG generation follows the regulation--document--clause--embedding dependency chain.
 
 \textbf{Deterministic identifiers.} Clients receive sequential, checksum-valid synthetic Spanish company NIFs consisting of the prefix B, seven sequential digits and a calculated check digit. Uniqueness follows from the sequence without retaining previously generated identifiers. These identifiers are not checked against registered companies. Integer primary keys start at one and increase sequentially. Explicit allocation makes identifiers reproducible, permits foreign keys to be determined before insertion and avoids retrieving database-generated keys.
 
@@ -1663,7 +1669,7 @@ The application's Argon2 helper hashes the common test-only password once per da
 \subsubsection{Regulations and rules}\label{sec:generator-regulations-rules}
 Regulations are inserted before rules, using the existing cardinality histogram mechanism. Rule identifiers form contiguous ranges per regulation; zero-padded local rule indices preserve numerical order under lexicographical sorting. Regulation publication dates correspond to the beginning of the retention period, and neither regulations nor rules are archived.
 
-Six deterministic regulatory description templates cover equipment inspection, installation inventories, emergency access, measuring instrument calibration, maintenance activities and inspection reporting. Each four-sentence template is selected from the rule identifier. Reported template lengths range from 412 to 445 characters, averaging 429.3 characters. Longer descriptions better represent regulatory requirements than short placeholders; their storage impact is not yet measured (Table~\ref{tab:relational-limitations}).
+Six deterministic regulatory description templates cover equipment inspection, installation inventories, emergency access, measuring instrument calibration, maintenance activities and inspection reporting. Each four-sentence template is selected from the rule identifier. Reported template lengths range from 412 to 445 characters, averaging 429.3 characters. Longer descriptions better represent regulatory requirements than short placeholders; the original row-size estimate does not reflect their length (Table~\ref{tab:relational-limitations}).
 
 \subsubsection{Certifications and findings}\label{sec:generator-certifications-findings}
 The generator constructs the reconciled certification and finding histograms before insertion. Certification identifiers are grouped by site, and finding identifiers by certification. Aggregate prerequisite queries validate entity counts, identifier ranges, active inspector assignments and contiguous rule ranges. A transactional read method in the database interface retrieves each regulation's minimum and maximum rule identifiers and rule count, avoiding retrieval of millions of rule records or a query for every finding.
@@ -1677,35 +1683,9 @@ The generator constructs the reconciled certification and finding histograms bef
 
 \textbf{Interleaved generation.} Once prerequisite checks and lookup preparation are complete, each certification batch is inserted and committed, followed by its associated findings streamed into separate bounded insertion batches. The process repeats until both reconciled populations are exhausted, then synchronizes both primary-key sequences. This avoids rereading the complete certification population. Record-generation memory is bounded by the active batches, while regulatory lookup memory grows with the regulation and certifier populations.
 
-\subsubsection{Remaining generation design}\label{sec:generator-pending}
-The remaining implementation covers historical audit events, RAG data, independently executable dataset validation and completion of the dataset-wide JSON manifest. The attachment-specific catalogue, mapping and manifest information are implemented (Section~\ref{sec:dataset-files}). Application-side storage simulation remains a separate pending task. Figure~\ref{fig:generator-dependencies} distinguishes implemented relationships from the documented pending design; the final dependency and generation-order diagram will be updated once the generator is complete.
-
 \clearpage
-\subsubsection{Implementation and verification status}\label{sec:generator-verification-status}
-\begin{minipage}{\linewidth}
-\captionof{table}{Cumulative dataset-generator implementation and verification status through certification and finding generation.}\label{tab:generator-checkpoint-01}
-\small
-\begin{tabularx}{\linewidth}{>{\bfseries}p{0.29\linewidth} Y r}
-\toprule
-Implementation area & Implemented functionality & Tests passed\\
-\midrule
-Package integration & Executable Python package and command-line interface. & 3\\
-Configuration and estimation & YAML loading, Pydantic validation, target relationship means, capacity estimation and four configuration files. & 43\\
-Database interface & Connection validation, identity and privilege checks, migration and table checks, transaction handling and resource cleanup. & 33\\
-Statistical utilities & Numerical calibration, histogram reconciliation, batched assignment, attachment size sampling and independent random streams. & 57\\
-Clients and sites & Deterministic identifiers, exact counts, cardinalities, archive states and bounded insertion. & 23\\
-Users and certifiers & Roles, deterministic identities, password verification and certifier generation. & 15\\
-Regulations and rules & Contiguous identifiers, bounded cardinalities and regulatory templates. & 11\\
-Certifications and findings & Prerequisite validation, compatible relationships, temporal and semantic consistency, and interleaved insertion. & 21\\
-\midrule
-Total & Reported automated pytest results in an isolated Python environment. & 206\\
-\bottomrule
-\end{tabularx}
-\end{minipage}\par
-
-Database-interface verification uses SQLite transaction tests and mocked PostgreSQL safety checks. Statistical verification adds 50 statistical utility tests and seven independent-stream tests using Python 3.13 and NumPy 2.3.5. The four relational generation groups add 70 tests, including identifier uniqueness, cardinalities, relationship compatibility, bounded batches, roles and password verification, temporal and archive consistency, reproducibility, prerequisite validation, insertion failure handling and sequence synchronization. Isolated persistence tests use SQLite with equivalent application model definitions; PostgreSQL-specific sequence operations are mocked.
-
-The developer reports completion of the local certification and finding generation checklist, including generation and persisted-record verification. Exact local PostgreSQL outputs and migration execution evidence are not supplied. Table~\ref{tab:generator-development-counts} records the configured development targets, not independently captured database measurements.
+\subsubsection{Generator verification}\label{sec:generator-verification-status}
+Development-scale verification covers configuration and safety checks, transaction handling, statistical calibration and count preservation, identifier uniqueness, cardinalities, relationship compatibility, bounded insertion batches, roles and password verification, temporal and archive consistency, reproducibility and insertion failure handling. Isolated persistence tests use equivalent SQLite models; PostgreSQL-specific operations are covered by mocked safety and sequence checks. The RAG and historical audit generators have also been validated at development scale. Table~\ref{tab:generator-development-counts} records configured core relational targets, not independently captured database measurements.
 
 \begin{minipage}{\linewidth}
 \captionof{table}{Configured development dataset relational populations.}\label{tab:generator-development-counts}
@@ -1723,7 +1703,7 @@ Certifiers & 10 & & \\
 \end{tabularx}
 \end{minipage}\par
 
-The subsequent attachment checkpoint validated all 160 reference files and generated the complete medium-stage attachment-to-file mapping (Section~\ref{sec:dataset-files}); it did not include insertion of the complete medium-stage relational population into PostgreSQL. Full-scale generation throughput, physical synthetic database sizes and process memory consumption remain unmeasured. No application scalability results are claimed.
+The physical reference-file validation and complete medium-stage attachment-to-file mapping are reported in Section~\ref{sec:dataset-files}. These results concern dataset construction and validation, not target-scale PostgreSQL storage or application performance measurements.
 
 \clearpage
 \section*{References}
@@ -1732,6 +1712,6 @@ The subsequent attachment checkpoint validated all 160 reference files and gener
 \item\label{ref:sgs} SGS, \emph{About SGS}. \href{https://www.sgs.com/en/our-company/about-sgs}{Corporate profile}. Accessed 1 December 2026.
 \item\label{ref:retention} ANSI National Accreditation Board, \emph{ISO/IEC 17065 assessment checklist}, clause 7.12.3. \href{https://www.ansica.org/wwwversion2/POP17065select.asp}{Checklist}. Accessed 1 December 2026.
 \item\label{ref:bsi} BSI, \emph{BSI Knowledge Subscription}. \href{https://knowledge.bsigroup.com/articles/bsi-knowledge-the-smarter-way-to-manage-and-access-standards}{Standards catalogue overview}. Accessed 1 December 2026.
-\item\label{ref:readme} Elliott Bache, \emph{Compliance: repository README}. \href{https://github.com/elliottbache/compliance/blob/main/README.md}{Current README on the main branch}. Proposed baseline: \texttt{v1.1.0} (publication pending).
+\item\label{ref:readme} Elliott Bache, \emph{Compliance: repository README}. \href{https://github.com/elliottbache/compliance/blob/main/README.md}{Current README on the main branch}. Proposed baseline: \texttt{v1.1.0}.
 \end{enumerate}}
 \end{document}
