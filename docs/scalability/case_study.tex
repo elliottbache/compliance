@@ -3,7 +3,7 @@
 \usepackage[utf8]{inputenc}
 \usepackage{lmodern,microtype,textcomp}
 \usepackage[margin=21mm,headheight=15pt]{geometry}
-\usepackage{amsmath,booktabs,tabularx,array,xcolor,enumitem,titlesec,fancyhdr}
+\usepackage{amsmath,amssymb,booktabs,tabularx,array,xcolor,enumitem,titlesec,fancyhdr}
 \usepackage{caption,pgfplots,graphicx}
 \pgfplotsset{compat=1.18}
 \usetikzlibrary{arrows.meta,positioning}
@@ -26,7 +26,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\small\color{muted} COMPLIANCE / SCALABILITY CASE STUDY}
-\fancyhead[R]{\small\color{muted} Baseline architecture}
+\fancyhead[R]{\small\color{muted} Workload modelling}
 \fancyfoot[L]{\small\color{muted} Elliott Bache \quad | \quad December 2026}
 \fancyfoot[R]{\small\color{muted}\thepage}
 \renewcommand{\headrulewidth}{0.4pt}
@@ -46,13 +46,14 @@
 % v0.17.0 -- Handover 06: RAG and historical audit generation; editorial removal of progress-report language.
 % v0.18.0 -- Handover 07: completed generator, measured medium dataset, revised capacity projections and reproducibility.
 % v0.18.1 -- Condense generator verification and relocate capacity and attachment evidence.
+% v0.18.2 -- Reorganize requirements and testing methodology; add benchmark coverage tables.
 {\Huge\bfseries\color{teal} Backend Scalability Engineering}\par
 {\Large\color{muted} A FastAPI and PostgreSQL case study}\par
 \vspace{2pt}
 {\normalsize Elliott Bache \enspace | \enspace \href{https://github.com/elliottbache/compliance}{github.com/elliottbache/compliance}}\par
-{\small\color{muted} 9 December 2026 \enspace | \enspace v0.18.1}\par
+{\small\color{muted} 10 December 2026 \enspace | \enspace v0.18.2}\par
 \vspace{4pt}
-\section{Workload modelling and system requirements}
+\section{Workload modelling}
 \subsection{Context and scope}
 Compliance is a Python/FastAPI and PostgreSQL application for managing clients, sites, inspection events, findings, regulatory requirements and supporting attachments. The original professional application was designed for a small-scale operational environment. This independent extension investigates how the backend could serve a hypothetical multinational Testing, Inspection and Certification (TIC) organization. It is not a scaling engagement performed for the original client or for the reference organization.
 
@@ -240,6 +241,170 @@ Aggregate (Mbps) & 400 & 800 & 2,000\\
 
 Table~\ref{tab:payload} multiplies upload and download request rates (Table~\ref{tab:mix}) by the mean file size of 5 MB. Aggregate bandwidth is the sum of upload and download payload rates, converted from MB/s to Mbps by multiplying by eight. For sustained load, $(7.5+2.5)\times5\times8=400$ Mbps (300 Mbps uploads and 100 Mbps downloads). The same calculation gives 800 Mbps and 2,000 Mbps for the extended peak and burst. These are application payload estimates, excluding protocol overhead, redundancy traffic and other requests. The aggregate is not a one-direction link requirement; capacity is assessed separately in each direction.
 
+\clearpage
+\subsection{Business growth scenarios}\label{sec:business-scenarios}
+Three business scenarios model progressive organizational growth: a medium business with 150 employees, a large business with 4,000 employees, and a multinational with 100,000 employees. The scenarios assume one, two and three equally populated time regions respectively, with one active region at a time.
+
+The reference demand model retains the conservative rounding described above. For workforce $N$ and number of regions $r$, the sustained rate is scaled from the multinational reference as
+\[
+\lambda(N,r)=125\frac{N}{100{,}000}\frac{3}{r}.
+\]
+All retained-data volumes scale with workforce, not the number of time regions. Regulations and rules also scale linearly as a modelling simplification; the average remains 30 rules per regulation.
+
+\par\noindent\begin{minipage}{\linewidth}
+\captionof{table}{Business scenarios and target workloads.}\label{tab:scenarios}
+\small\renewcommand{\arraystretch}{1.0}
+\begin{tabularx}{\linewidth}{Y r r r}
+\toprule
+\textbf{Parameter} & \textbf{Medium} & \textbf{Large} & \textbf{Multinational}\\
+\midrule
+Employees & 150 & 4,000 & 100,000\\
+Time regions & 1 & 2 & 3\\
+Sustained (req/s) & 0.5625 & 7.5 & 125\\
+Extended peak (req/s) & 1.125 & 15 & 250\\
+Burst (req/s) & 2.8125 & 37.5 & 625\\
+\midrule
+Clients & 2,250 & 60,000 & 1,500,000\\
+Sites & 2,475 & 66,000 & 1,650,000\\
+Inspectors & 75 & 2,000 & 50,000\\
+Regulations & 150 & 4,000 & 100,000\\
+Rules & 4,500 & 120,000 & 3,000,000\\
+Certifications & 34,650 & 924,000 & 23,100,000\\
+Findings & 346,500 & 9,240,000 & 231,000,000\\
+Attachments & 693,000 & 18,480,000 & 462,000,000\\
+\textbf{Total modelled entities} & \textbf{1,083,600} & \textbf{28,896,000} & \textbf{722,400,000}\\
+\midrule
+Logical attachment storage & 3.465 TB & 92.4 TB & 2.31 PB\\
+Annual attachment growth & 495 GB & 13.2 TB & 330 TB\\
+Sustained payload (Mbps) & 1.8 & 24 & 400\\
+Extended peak payload (Mbps) & 3.6 & 48 & 800\\
+Burst payload (Mbps) & 9 & 120 & 2,000\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+The request mix, attachment size distribution and seven-year retention horizon are unchanged across scenarios. System requirements are specified in Section~2. Table~\ref{tab:scenarios} specifies production targets, not the physical dataset or measured performance. Experimental allocations are defined in Section~\ref{sec:dataset-dimensions}.
+
+\clearpage
+\fancyhead[R]{\small\color{muted} Requirements and methodology}
+\section{System requirements and benchmarking methodology}
+\subsection{Existing application architecture}
+The architectural reference is the public repository README for the pre-scaling RAG implementation on \texttt{main}. The proposed baseline release identifier is \texttt{v1.1.0}.\source{ref:readme} Figure~\ref{fig:baseline-architecture} summarizes its documented production Compose deployment. Caddy publishes HTTPS, forwarding API requests over the private Docker network; the local development configuration is documented separately in the README.
+
+\begin{minipage}{\linewidth}
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm, every node/.style={font=\small}, component/.style={draw=teal,fill=pale,rounded corners=3pt,align=center,minimum height=0.95cm,inner sep=5pt}, connection/.style={->,thick,draw=muted}]
+\node[component,minimum width=4.2cm] (client) at (0,0) {Browser / React interface};
+\node[component,minimum width=5.1cm] (caddy) at (0,-1.65) {Caddy / HTTPS\\Built Vite frontend and API proxy};
+\node[component,minimum width=5.1cm] (api) at (0,-3.3) {FastAPI backend\\Routes, services, ORM and AI adapters};
+\node[component,minimum width=3.25cm] (db) at (-5.35,-5.15) {PostgreSQL 16\\pgvector};
+\node[component,minimum width=3.25cm] (files) at (-1.75,-5.15) {Host attachment\\storage};
+\node[component,minimum width=3.05cm] (scan) at (1.75,-5.15) {ClamAV\\Malware scanning};
+\node[component,minimum width=3.25cm] (ai) at (5.35,-5.15) {AI provider\\Anthropic / Ollama};
+\draw[connection] (client) -- node[right,font=\scriptsize]{HTTPS} (caddy);
+\draw[connection] (caddy) -- node[right,font=\scriptsize]{\texttt{/api/*}} (api);
+\foreach \n in {db,files,scan,ai}{\draw[connection] (api.south) -- (\n.north);}
+\end{tikzpicture}
+\captionof{figure}{Documented production deployment and backend dependencies. Ollama is an optional Compose service; Anthropic is an external API.}\label{fig:baseline-architecture}
+\end{minipage}\par
+
+\textbf{Application and persistence.} The Python API uses Pydantic schemas, service-layer business logic, SQLAlchemy 2.0 models and Alembic migrations. PostgreSQL holds the relational inspection records, audit events and regulatory retrieval data. Site-history queries combine inspection, finding, regulation and evidence context. Attachment metadata is persisted separately from files on mounted host storage.
+
+\textbf{Access and operations.} OAuth2 password authentication issues signed JWTs; role hierarchy and inspector assignment checks control protected actions. Uploads undergo content validation and, when enabled, ClamAV scanning. The deployment includes health endpoints, persistent data paths, audit logging, backup and restore workflows.
+
+\textbf{AI and regulatory data.} Site analysis supports deterministic mock, Anthropic and local Ollama modes. Live output is schema-validated and checked against evidence references for human review. BOE legislation is imported as ordered clauses; Ollama-generated embeddings are persisted in pgvector and synchronized according to document freshness and embedding fingerprints.
+
+\subsection{Incremental scaling methodology}\label{sec:incremental}
+The engineering scope progresses from scalability to resilience and high availability as defined in Section~\ref{sec:resilience}. Each stage builds on the preceding architecture. Normal-operation latency objectives, success rates and burst recovery requirements are unchanged across scenarios; failure-specific requirements vary by stage.
+
+At each stage, isolated operation tests establish the limitations of the existing architecture and guide successive improvements. Workload and dataset size may be varied independently to isolate limitations. Relevant tests are repeated following each modification; integrated validation is reserved for stage completion. Section~\ref{sec:testing} introduces the test procedures.
+
+\clearpage
+\subsection{Benchmarking strategy and test overview}\label{sec:testing}
+Two classes of tests are distinguished by their role in the scaling methodology:
+\begin{itemize}
+\item \textbf{Isolated operation tests} exercise one request category at a time across the complete application to identify bottlenecks and evaluate architectural improvements. Each category is tested at its prescribed share of the stage's sustained, extended-peak and burst demand.
+\item \textbf{End-of-stage tests} exercise the integrated application under mixed workloads to assess the applicable stage requirements. These comprise endurance tests at every stage and separate failure injection tests at the large and multinational stages.
+\end{itemize}
+Both classes may be repeated after improvements. The same operation-specific requirements apply where relevant; the scope of verification differs. Table~\ref{tab:benchmark-overview} enumerates the mandatory configurations, and Table~\ref{tab:requirements-applicability} identifies the requirements evaluated in each test.
+
+\begin{minipage}{\linewidth}
+\captionof{table}{Mandatory benchmark configurations by test class and business stage.}\label{tab:benchmark-overview}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{p{.17\linewidth} Y p{.13\linewidth} p{.12\linewidth} Y >{\centering\arraybackslash}m{.10\linewidth}}
+\toprule
+\textbf{Test class} & \textbf{Test} & \textbf{Stages} & \textbf{Workload} & \textbf{Demand / duration} & \textbf{Configs. per stage}\\
+\midrule
+Isolated operation & Sustained & All & Individual & $1\times$; 5 or 10 min & 7\\
+Isolated operation & Extended peak & All & Individual & $2\times$; 10 min & 7\\
+Isolated operation & Burst & All & Individual & $5\times$; 60 s & 7\\
+\midrule
+End-of-stage & Endurance & All & Mixed & $1\times$ with $5\times$ bursts; 1--8 h & 1\\
+End-of-stage & Resilience & Large & Mixed & $1\times$; 5--60 min faults & 7\\
+End-of-stage & Resilience and high availability & Multinational & Mixed & $1\times$; 10--120 min faults & 7\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+The multiplier refers to the applicable sustained rate. Durations refer to measurement at the stated demand or to the injected fault, not the complete execution including stabilization, recovery and draining. Detailed profiles and recovery windows are specified in Sections~\ref{sec:short-tests}, \ref{sec:extended-tests} and~\ref{sec:failure-tests}. The mandatory configurations total 22 for the medium stage, 29 for the large stage and 29 for the multinational stage (80 overall: 63 isolated operation, three endurance and 14 failure injection configurations). Repeated runs and optional diagnostic tests are not included in this count.
+
+\textbf{Engineering objectives.} Isolated operation tests primarily establish scalability and identify bottlenecks; endurance tests assess sustained integrated performance and reliability. Failure injection tests assess resilience (safe degradation, isolation and recovery) and, at the multinational stage, high availability (bounded interruption while an internal component remains unavailable).
+
+\clearpage
+\begin{minipage}{\linewidth}
+\captionof{table}{Applicability of requirements to the mandatory test configurations.}\label{tab:requirements-applicability}
+\small
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.25}
+\renewcommand{\tabularxcolumn}[1]{m{#1}}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}m{.36\linewidth} *{5}{>{\centering\arraybackslash}X}}
+\toprule
+& \multicolumn{3}{c}{\textbf{Isolated operation}} & \multicolumn{2}{c}{\textbf{End-of-stage}}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-6}
+\textbf{Requirement} & \textbf{Sustained} & \textbf{Extended peak} & \textbf{Burst} & \textbf{Endurance} & \textbf{Failure injection}\\
+\midrule
+Prescribed submission rate & \textcolor{teal}{\checkmark} & \textcolor{teal}{\checkmark} & \textcolor{teal}{\checkmark} & \textcolor{teal}{\checkmark} & \textcolor{teal}{\checkmark}\\
+Steady-load latency & \textcolor{teal}{\checkmark} & \textcolor{teal}{\checkmark} & \textcolor{teal}{\checkmark} & \textcolor{teal}{\checkmark} & \textbf{*}\\
+Burst latency & \textcolor{muted}{--} & \textcolor{muted}{--} & \textcolor{teal}{\checkmark} & \textcolor{teal}{\checkmark} & \textcolor{muted}{--}\\
+Error-rate requirements & \textcolor{teal}{\checkmark} & \textcolor{teal}{\checkmark} & \textcolor{teal}{\checkmark} & \textcolor{teal}{\checkmark} & \textbf{*}\\
+Stabilization & \textcolor{teal}{\checkmark} & \textcolor{teal}{\checkmark} & \textcolor{teal}{\checkmark} & \textcolor{teal}{\checkmark} & \textcolor{teal}{\checkmark}\\
+Extended-peak recovery & \textcolor{muted}{--} & \textcolor{teal}{\checkmark} & \textcolor{muted}{--} & \textcolor{muted}{--} & \textcolor{muted}{--}\\
+60 s burst responsiveness recovery & \textcolor{muted}{--} & \textcolor{muted}{--} & \textcolor{teal}{\checkmark} & \textcolor{teal}{\checkmark} & \textcolor{muted}{--}\\
+20 min AI backlog recovery & \textcolor{muted}{--} & \textcolor{muted}{--} & \textbf{*} & \textcolor{teal}{\checkmark} & \textcolor{muted}{--}\\
+Latency drift $\leq 5\%$ & \textcolor{muted}{--} & \textcolor{muted}{--} & \textcolor{muted}{--} & \textcolor{teal}{\checkmark} & \textcolor{muted}{--}\\
+Memory growth $\leq 1$ MB/h/service & \textcolor{muted}{--} & \textcolor{muted}{--} & \textcolor{muted}{--} & \textcolor{teal}{\checkmark} & \textcolor{muted}{--}\\
+Failure interruption limits & \textcolor{muted}{--} & \textcolor{muted}{--} & \textcolor{muted}{--} & \textcolor{muted}{--} & \textcolor{teal}{\checkmark}\\
+Fault isolation & \textcolor{muted}{--} & \textcolor{muted}{--} & \textcolor{muted}{--} & \textcolor{muted}{--} & \textcolor{teal}{\checkmark}\\
+Failure-specific recovery deadlines & \textcolor{muted}{--} & \textcolor{muted}{--} & \textcolor{muted}{--} & \textcolor{muted}{--} & \textcolor{teal}{\checkmark}\\
+Manual intervention restrictions & \textcolor{muted}{--} & \textcolor{muted}{--} & \textcolor{muted}{--} & \textcolor{muted}{--} & \textcolor{teal}{\checkmark}\\
+Correctness and security & \textcolor{teal}{\checkmark} & \textcolor{teal}{\checkmark} & \textcolor{teal}{\checkmark} & \textcolor{teal}{\checkmark} & \textcolor{teal}{\checkmark}\\
+Targeted correctness verification & \textcolor{teal}{\checkmark} & \textcolor{teal}{\checkmark} & \textcolor{teal}{\checkmark} & \textcolor{muted}{--} & \textcolor{muted}{--}\\
+Comprehensive global reconciliation & \textcolor{muted}{--} & \textcolor{muted}{--} & \textcolor{muted}{--} & \textcolor{teal}{\checkmark} & \textcolor{teal}{\checkmark}\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+{\small \textcolor{teal}{\checkmark} Applicable; \textbf{*} conditionally applicable; \textcolor{muted}{--} not a dedicated acceptance criterion for this test. All marks apply to the relevant operation categories.}
+
+\begin{itemize}
+\item For failure injection, normal latency and reliability objectives apply subject to the explicitly defined interruption and degradation allowances in Section~\ref{sec:resilience}. Fault-related results are assessed separately from normal-operation reliability. Resource consumption remains monitored during faults, but the endurance growth limits are not applied during the injected failure.
+\item AI acceptance and backlog recovery requirements apply only when the AI operation is exercised. Extended-peak recovery has no separate time limit.
+\item Reliability conclusions depend on sample size and the applicable acceptance rule. Correctness and security remain mandatory in every test. Targeted verification in isolated operation tests is complemented by comprehensive applicable checks and global reconciliation in end-of-stage tests.
+\end{itemize}
+
+\clearpage
+\subsection{Common testing principles}\label{sec:test-principles}
+\begin{itemize}
+\item \textbf{Controlled comparisons.} Baseline and modified configurations are compared at the same submitted demand, dataset, workload composition and test conditions. Configuration, hardware, software versions, seeds, initial state and deviations are recorded. Traffic and retained-data volumes may also be varied independently to isolate limitations. Isolated operation tests complement end-of-stage mixed-workload tests; the latter expose competition between operations for shared resources.
+\item \textbf{Open-loop demand.} Requests are submitted independently of previous response times. For a stream with target rate $\lambda$ requests/s, successive submission intervals are jittered uniformly over $[0.5/\lambda,1.5/\lambda]$ seconds. The expected interval is $1/\lambda$. Actual submission rate and completed throughput are reported separately. A generator unable to sustain the prescribed rate represents an experimental limitation. Individual categories use the rates derived from Tables~\ref{tab:scenarios} and~\ref{tab:mix}, without an artificial minimum rate that would distort the workload. For example, medium-stage authentication averages one request every 178 s.
+\item \textbf{Reproducible payloads.} Attachment sizes follow the seeded distribution in Figure~\ref{fig:attachment-pdf}. Attachment sizes and jittered arrival intervals are generated independently (Section~\ref{sec:dataset-reproducibility}); the target payload bandwidth is an expected long-run average. Mixed tests retain the specified request proportions; operation and payload selection follow Sections~\ref{sec:workloads} and~\ref{sec:synthetic-data}.
+\item \textbf{Measurement boundaries.} Warm-up, sustained measurement, elevated demand, recovery and final draining are distinguished. A request is assigned to the phase in which it was submitted, even if it completes later. Recovery is evaluated against the applicable responsiveness and backlog requirements while normal submissions continue. Final draining stops new submissions and is a post-measurement waiting period used to let accepted work settle before integrity reconciliation. End-to-end latency is recorded by operation category; AI acceptance and completion are separate measurements. Pending or failed operations are reported rather than silently removed from the results.
+\item \textbf{Performance and correctness.} Each category is assessed against its own targets in Tables~\ref{tab:latency}--\ref{tab:recovery}. Sample counts, observed errors and actual workload rates accompany latency percentiles. Low sample counts may make a percentile or reliability conclusion inconclusive. In those cases the result is reported as inconclusive rather than forced into a pass/fail conclusion. An apparent performance improvement does not compensate for loss of data integrity, unauthorized access or incorrect results.
+\item \textbf{Verification and resource monitoring.} Workload-specific correctness checks follow Section~\ref{sec:dataset-verification}. Initial resource measurements and the incremental introduction of diagnostic instrumentation follow Section~\ref{sec:benchmarking-tools}. Measurements required by the formal acceptance criteria remain applicable. The AI provider simulation and its calibration budget are specified in Section~\ref{sec:workloads}.
+\end{itemize}
+
+\clearpage
 \subsection{Performance and reliability requirements}
 Each request category has its own service-level objectives (Table~\ref{tab:latency}). For example, read latency and AI completion latency are assessed separately, so fast reads cannot conceal slow analyses in a combined percentile. Steady-load limits apply to both sustained (125 req/s) and extended peak (250 req/s) traffic in the reference scenario, with equivalent relative profiles for the smaller scenarios. Latencies are end-to-end. The median (p50) describes typical performance; p95 captures tail performance.
 
@@ -307,12 +472,161 @@ AI processing backlog returned to pre-burst levels & 20 min\\
 \end{tabularx}
 \end{minipage}\par
 
-Normal responsiveness refers to the steady-load latency and error-rate objectives at the prescribed sustained demand. AI backlog recovery does not require the system to have no outstanding analyses: new submissions continue at 2.5/s. Section~\ref{sec:testing} defines the recovery measurement procedure. Operations must preserve application correctness, authorization and data integrity under concurrent access; throughput improvements do not justify weakening these guarantees.
+Normal responsiveness refers to the steady-load latency and error-rate objectives at the prescribed sustained demand. AI backlog recovery does not require the system to have no outstanding analyses: new submissions continue at 2.5/s. Sections~\ref{sec:short-tests} and~\ref{sec:extended-tests} define the recovery measurement procedures. Operations must preserve application correctness, authorization and data integrity under concurrent access; throughput improvements do not justify weakening these guarantees.
 
+\subsection{Isolated operation tests}\label{sec:short-tests}
+Isolated operation tests evaluate each of the seven workload categories at its prescribed share of the sustained, extended-peak and burst rates. This gives 21 workload/profile combinations per stage (63 across the three stages), not a fixed number of executions. Within each category, testing progresses from sustained demand to extended peak and then burst. A demonstrated application limitation leads to targeted investigation and repetition of the relevant tests following an improvement. Previously passed tests are repeated when the modification could affect their results. The peak and burst tests begin at sustained demand and include recovery under continued sustained demand.
+
+\begin{minipage}{\linewidth}
+\captionof{table}{Isolated operation test phases and measurement windows.}\label{tab:short-phases}
+\small
+\begin{tabularx}{\linewidth}{Y r Y}
+\toprule
+\textbf{Profile} & \textbf{Submission rate} & \textbf{Measurement after stabilization}\\
+\midrule
+Sustained & $\lambda$ & 5 min (standard operations); 10 min (AI completion)\\
+Extended peak & $2\lambda$ & 10 min at peak, then sustained recovery\\
+Short burst & $5\lambda$ & 60 s at burst, then sustained recovery\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+The stabilization window is 5 min for standard operations and AI acceptance and 10 min for AI completion. Isolated operation tests use basic performance and resource observations to establish whether the workload can proceed to measurement. A clear application limitation may end a run earlier. Failure to establish stabilization within twice the applicable window (10 or 20 min) constitutes a stabilization failure when attributable to the application; insufficient evidence or a generator limitation is reported as inconclusive. Warm-up and recovery are additional to the phase durations in Table~\ref{tab:short-phases}.
+
+
+Figure~\ref{fig:short-profiles} shows the sequence of test phases. The pre-event sustained measurement establishes normal behaviour before elevated demand. Final draining starts only after new submissions stop.
+
+\begin{minipage}{\linewidth}
+\centering
+\begin{tikzpicture}[x=0.98cm,y=0.70cm,every node/.style={font=\scriptsize}, rate/.style={draw=teal,very thick}, boundary/.style={draw=muted!55,densely dashed}]
+\foreach \name/\y/\level/\duration in {Sustained/9.0/1/{},Extended peak/4.5/2/{10 min},Short burst/0/5/{60 s}}{
+  \begin{scope}[shift={(0,\y)}]
+  \node[anchor=west,font=\small\bfseries,text=navy] at (0,3.0) {\name};
+  \fill[muted!8] (0,0) rectangle (2.1,2.55);
+  \fill[muted!17] (2.1,0) rectangle (4.4,2.55);
+  \fill[teal!10] (4.4,0) rectangle (7.2,2.55);
+  \ifnum\level=1
+    \fill[muted!8] (7.2,0) rectangle (14.2,2.55);
+    \draw[rate] (0,.5)--(7.2,.5)--(7.2,0)--(14.2,0);
+    \node at (10.7,-.36) {Final draining};
+    \draw[boundary] (7.2,0)--(7.2,2.55);
+  \else
+    \fill[orange!15] (7.2,0) rectangle (9.5,2.55);
+    \fill[teal!16] (9.5,0) rectangle (12.2,2.55);
+    \fill[muted!8] (12.2,0) rectangle (14.2,2.55);
+    \draw[rate] (0,.5)--(7.2,.5)--(7.2,{.5*\level})--(9.5,{.5*\level})--(9.5,.5)--(12.2,.5)--(12.2,0)--(14.2,0);
+    \node[align=center] at (8.35,-.36) {\duration};
+    \node at (10.85,-.36) {Recovery};
+    \node[align=center] at (13.2,-.36) {Final draining};
+    \foreach \x in {7.2,9.5,12.2}{\draw[boundary] (\x,0)--(\x,2.55);}
+    \node[anchor=east,text=muted] at (-.12,{.5*\level}) {$\level\lambda$};
+  \fi
+  \draw[->,muted] (0,0)--(14.5,0);
+  \draw[muted] (0,0)--(0,2.55);
+  \node[anchor=east,text=muted] at (-.12,.5) {$\lambda$};
+  \foreach \x in {2.1,4.4}{\draw[boundary] (\x,0)--(\x,2.55);}
+  \node at (1.05,-.36) {Warm-up};
+  \node at (3.25,-.36) {Stabilization};
+  \node[align=center] at (5.8,-.36) {Sustained measurement};
+  \end{scope}
+}
+\node[anchor=east,text=muted] at (14.5,-.88) {Time (schematic)};
+\end{tikzpicture}
+\captionof{figure}{Submitted demand during the three isolated operation test profiles. Each begins at the sustained rate $\lambda$. The sustained measurement lasts 5 min for standard operations or 10 min for AI completion. The peak and burst recovery clocks start when demand returns to $\lambda$; final draining has zero submitted demand. Phase widths are illustrative, not time-scaled.}\label{fig:short-profiles}
+\end{minipage}\par
+
+\textbf{Stabilization criteria.} For both isolated operation and end-of-stage tests, the prescribed submission rate is achieved, completed throughput is consistent with that demand over the observation period, and latency and memory consumption show no persistent upward trend. These criteria are assessed using ordinary performance and resource measurements, without prescribed rolling percentile windows or quantitative short-duration growth limits. Sparse observations may limit confidence. A stable but saturated resource does not establish adequate capacity if performance requirements are not met.
+
+\textbf{Evaluation and recovery.} Percentiles are calculated from all applicable request latencies in each measurement phase. Sustained and extended-peak tests use steady-load objectives; burst requests use burst objectives (Table~\ref{tab:latency}). The sample-dependent reliability rule in Section~\ref{sec:extended-tests} applies. Isolated operation tests screen for limitations; low observation counts do not establish long-term reliability.
+
+After a peak or burst, submissions continue at the sustained rate. Recovery is assessed against the absolute steady-load latency, throughput and error-rate requirements, not against the exact pre-event latency. Following a burst, normal API and AI acceptance responsiveness must recover within 60 s and the AI backlog must return to its normal pre-burst level within 20 min (Table~\ref{tab:recovery}). Ordinary post-burst measurements and reconciled analysis submissions and outcomes establish recovery where sufficient evidence is available. If observations are too sparse to establish compliance with a deadline, the result is inconclusive. Peak recovery is assessed separately without a prescribed deadline. Final draining begins only after new submissions stop.
+
+\subsection{End-of-stage endurance tests}\label{sec:extended-tests}
+The endurance test is the principal normal-operation end-of-stage test. It begins after the isolated operation test profiles have been evaluated and their identified limitations resolved. Sustained demand with repeated short bursts exposes cross-workload contention, longer-term resource growth and recovery behaviour. Dedicated long-duration isolated operation tests and separate short-duration mixed tests are optional diagnostics rather than mandatory configurations. Other targeted stress tests include unusually large unpaginated collections, maximum-size concurrent transfers and sustained overload. In particular, the mixed extended-peak profile may be investigated separately; the standard mixed test does not establish simultaneous 10 min peak capacity across all categories.
+
+The non-AI reliability target is 99.99\%. Under an independent Bernoulli model, observing zero failures in $n$ trials supports a one-sided 95\% lower confidence bound of at least 99.99\% when
+\[
+(0.9999)^n\leq 0.05,\qquad n\geq\frac{\ln(0.05)}{\ln(0.9999)}\approx29{,}955.82.
+\]
+The minimum integer is 29,956 evaluated outcomes, rounded to 30,000 for planning. Pending submissions must be reconciled before statistical evaluation.
+
+The planned mixed-workload measurement duration $T$ uses the total sustained submission rate $\lambda$ and a planning target of 30,000 submitted requests, bounded between 1 h and 8 h:
+\[
+ T=\min\!\left(8\ \mathrm{h},\ \max\!\left(1\ \mathrm{h},\frac{30{,}000}{\lambda}\right)\right).
+\]
+Here $\lambda$ uses time units consistent with $T$. This target concerns total mixed submissions, not 30,000 observations in each category. Stabilization and final draining are additional to the measurement duration.
+
+\begin{minipage}{\linewidth}
+\captionof{table}{Planned end-of-stage mixed-workload measurement duration (rounded to the nearest minute).}\label{tab:extended-duration}
+\small
+\begin{tabularx}{\linewidth}{Y r r r}
+\toprule
+\textbf{Parameter} & \textbf{Medium} & \textbf{Large} & \textbf{Multinational}\\
+\midrule
+Sustained rate (req/s) & 0.5625 & 7.5 & 125\\
+Measurement duration & 8 h & 1 h 7 min & 1 h\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+\textbf{Repeated bursts.} A mandatory burst starts 10 min after stabilization. Thereafter, each eligible steady-load minute has probability $1/240$ of initiating a burst, using a fixed random seed. The synthetic assumption of two additional bursts per eight eligible hours gives $p=2/(8\times60)=1/240$ per eligible minute. This corresponds to one additional burst per four eligible hours on average; the mandatory initial burst guarantees at least one disturbance. Each burst raises demand to five times the sustained rate for 60 s. A new burst may begin while recovery from an earlier burst is still being observed, but two burst phases may not overlap. Interrupted recoveries are reported separately; any deadline already missed before the next burst remains a failure. Recovery after the final burst is assessed normally. Actual arrival counts, burst times and recovery durations are reported. The planned duration is based on sustained demand; additional burst traffic changes the observed request count. Figure~\ref{fig:long-profile} illustrates the schedule and a recovery interrupted by a subsequent burst.
+
+\begin{minipage}{\linewidth}
+\centering
+\begin{tikzpicture}[x=0.97cm,y=0.64cm,every node/.style={font=\scriptsize}]
+\fill[muted!8] (0,0) rectangle (1.4,6.6);
+\fill[muted!17] (1.4,0) rectangle (3.3,6.6);
+\foreach \a/\b in {5.4/6.25,8.0/8.85,10.3/11.15}{\fill[orange!17] (\a,0) rectangle (\b,6.6);}
+\fill[teal!11] (6.25,0) rectangle (8.0,6.6);
+\fill[teal!11] (8.85,0) rectangle (9.85,6.6);
+\fill[teal!11] (11.15,0) rectangle (12.45,6.6);
+\fill[muted!8] (13.3,0) rectangle (14.6,6.6);
+\draw[->,muted] (0,3.6)--(14.8,3.6);
+\draw[muted] (0,3.6)--(0,6.6);
+\node[anchor=west,font=\small\bfseries,text=navy] at (0,7.05) {Submitted demand};
+\node[anchor=east,text=muted] at (-.12,4.1) {$\lambda$};
+\node[anchor=east,text=muted] at (-.12,6.1) {$5\lambda$};
+\draw[teal,very thick] (0,4.1)--(5.4,4.1)--(5.4,6.1)--(6.25,6.1)--(6.25,4.1)--(8,4.1)--(8,6.1)--(8.85,6.1)--(8.85,4.1)--(10.3,4.1)--(10.3,6.1)--(11.15,6.1)--(11.15,4.1)--(13.3,4.1)--(13.3,3.6)--(14.6,3.6);
+\node[align=center,text=navy] at (5.825,6.85) {Mandatory};
+\node[align=center,text=navy] at (8.425,6.85) {Random};
+\node[align=center,text=navy] at (10.725,6.85) {Random};
+\draw[<->,muted] (3.3,4.85)--(5.4,4.85) node[midway,above]{10 min};
+\node[align=center] at (.7,3.16) {Warm-up};
+\node[align=center] at (2.35,3.16) {Stabilize};
+\node[align=center] at (4.35,3.16) {Sustained};
+\node[align=center] at (7.125,3.16) {Recovery};
+\node[align=center] at (9.35,3.16) {Recovery};
+\node[align=center] at (11.8,3.16) {Recovery};
+\node[align=center] at (13.95,3.16) {Drain};
+\node[anchor=west,font=\small\bfseries,text=navy] at (0,2.55) {Outstanding work};
+\draw[->,muted] (0,0)--(14.8,0) node[right]{Time};
+\draw[muted] (0,0)--(0,2.35);
+\draw[dashed,muted] (0,.38)--(13.3,.38);
+\draw[navy,thick] (0,.38)--(5.4,.38) .. controls (5.7,1.05) and (6,1.55) .. (6.25,1.6) .. controls (6.9,1.2) and (7.5,.95) .. (8,.85) .. controls (8.3,1.65) and (8.6,2.25) .. (8.85,2.3) .. controls (9.2,1.6) and (9.6,.38) .. (9.85,.38)--(10.3,.38) .. controls (10.6,.95) and (10.9,1.5) .. (11.15,1.6) .. controls (11.6,.9) and (12,.38) .. (12.45,.38)--(13.3,.38)--(14,0)--(14.6,0);
+\node[font=\scriptsize,anchor=south] at (7.15,1.65) {Not yet cleared};
+\draw[->,muted] (7.55,1.62)--(7.98,.91);
+\draw[<->,muted] (3.3,-.48)--(13.3,-.48) node[midway,below]{1--8 h measurement (schematic)};
+\end{tikzpicture}
+\captionof{figure}{Illustrative end-of-stage endurance test with repeated 60 s bursts. The first burst is mandatory; subsequent bursts occur randomly and may interrupt recovery, but cannot overlap another active burst. Here the second burst begins before the first backlog has returned to normal. The final drain follows the measurement interval. Phase widths and backlog values are schematic.}\label{fig:long-profile}
+\end{minipage}\par
+
+
+\textbf{Reliability acceptance.} Non-AI errors are assessed separately for each category, including categories within the mixed workload. For fewer than 30,000 observations, at most two unexpected failures are permitted as a preliminary acceptance rule. At or above 30,000 observations, the observed error rate must be at most 0.01\% (equivalently, at most $\lfloor0.0001n\rfloor$ failures for $n$ observations). AI outcomes and internal failures are recorded, but simulated AI results are not used to establish real-provider reliability. Integrity and authorization violations remain unacceptable at any sample size.
+
+For formal validation, the measured error rate and a one-sided 95\% confidence bound are reported with the sample count. Passing the observed error-rate criterion is not equivalent to meeting that confidence bound. Correlated errors and limited sample sizes constrain the inference; low-volume categories may remain inconclusive even after 8 h.
+
+\textbf{Sustained behaviour.} The mixed test applies the common stabilization criteria and operation-specific absolute latency objectives. It also assesses changes over a longer interval:
+\begin{itemize}
+\item \textbf{Latency drift:} The comparison uses p50 and p95 in the first and final 10 min of steady measurement, excluding burst and recovery periods. Neither percentile may increase by more than 5\%; absolute latency requirements still apply to the corresponding phases. Insufficient eligible observations are reported as inconclusive.
+\item \textbf{Memory:} Persistent growth must not exceed 1 MB/h per service. The slope is estimated by linear regression over 21 samples at 30 s intervals in the final 10 min of steady measurement. A 10 min slope can be sensitive to measurement noise; the full post-stabilization memory series is retained for interpretation.
+\item \textbf{Burst recovery:} The same burst latency and recovery criteria apply to every generated burst. Normal latency drift and resource-growth criteria are assessed outside burst and recovery intervals. Error-rate requirements apply throughout, including bursts and recovery; failed requests are not omitted from reliability counts.
+\end{itemize}
+
+\textbf{Functional and data-integrity validation.} Workload-specific verification and global reconciliation follow Section~\ref{sec:dataset-verification}. Expensive independent checks take place after draining, outside the measurement period. The resulting evidence applies to the tested configuration, not every possible concurrency or failure sequence.
 
 \clearpage
 \subsection{Resilience and high-availability requirements}\label{sec:resilience}
-The three business scenarios defined in Section~\ref{sec:incremental} progressively extend the scope of the study. The medium business must satisfy the scalability, normal-operation reliability, correctness and security requirements, including safe error handling, but has no dedicated failure-injection acceptance targets. The large business adds resilience under component failures, including controlled degradation, preservation of data and recovery. The multinational adds high availability: for internal failures, the affected service must resume within a specified interruption limit even if the original component remains unavailable. External AI completion remains dependent on the external provider. This progression is a study design choice rather than a universal requirement for organizations of these sizes.
+The three business scenarios defined in Section~\ref{sec:business-scenarios} progressively extend the scope of the study. The medium business must satisfy the scalability, normal-operation reliability, correctness and security requirements, including safe error handling, but has no dedicated failure-injection acceptance targets. The large business adds resilience under component failures, including controlled degradation, preservation of data and recovery. The multinational adds high availability: for internal failures, the affected service must resume within a specified interruption limit even if the original component remains unavailable. External AI completion remains dependent on the external provider. This progression is a study design choice rather than a universal requirement for organizations of these sizes.
 
 
 Figure~\ref{fig:resilience-vs-ha} illustrates the distinction between component failure, service interruption and performance recovery using the database failure scenario.
@@ -413,319 +727,7 @@ ClamAV unavailable & Normal upload acceptance outside permitted interruption; fi
 
 For the storage and database failures, the maximum interruption is shorter than the component failure duration: restoring the failed component is not a prerequisite for resuming the affected service. ClamAV unavailability instead permits deferred scanning without relaxing the requirement to quarantine unscanned files. The requirements apply to the specified isolated failure scenarios; simultaneous component failures and whole-site disasters are not dimensioned in this study.
 
-\clearpage
-\subsection{Initial experimental environment}
-The baseline experimental configuration uses the existing personal laptop, with the application and load generator sharing the same physical host. Scaling decisions are based on experimental evidence rather than a preselected infrastructure. The machine is not intended to store the complete target production dataset.
-
-\par\noindent\begin{minipage}{\linewidth}
-\captionof{table}{Initial experimental host and runtime inventory.}\label{tab:environment}
-\begin{tabularx}{\linewidth}{>{\bfseries}l Y}
-\toprule
-\multicolumn{2}{l}{\textbf{Physical host}}\\
-\midrule
-CPU & Intel Core i5-1235U; 10 physical cores (2 P, 8 E), 12 logical processors\\
-Memory & 16 GiB installed (2 $\times$ 8 GiB; 3200 MT/s), 15.7 GiB usable\\
-Storage & 512 GB NVMe SSD, PSEJN512GA87EC0; approx. 477 GiB volume\\
-Free disk at inventory & 200 GB (reported)\\
-GPU & Integrated Intel Iris Xe Graphics\\
-OS & Windows 11 Home 26H2, build 26300.10075 (reported)\\
-Physical network & Realtek RTL8822CE Wi-Fi (802.11ac); reported link 86.7 Mbps at inventory\\
-\midrule
-\multicolumn{2}{l}{\textbf{Linux and container environment}}\\
-\midrule
-WSL & 2.3.24.0; Ubuntu distribution running under WSL2\\
-Linux kernel & 5.15.153.1-2\\
-CPU allocation & 12 logical processors visible to Ubuntu and Docker\\
-Memory allocation & 8 GiB configured; 7.76 GiB reported by Docker\\
-Swap & 4 GiB configured; GUI applications disabled\\
-Docker & 27.2.0; build 3ab4256 (client reported)\\
-Docker Compose & v2.29.2-desktop.2\\
-Virtual network & Hyper-V WSL Ethernet; 10 Gbps reported link\\
-\bottomrule
-\end{tabularx}
-\end{minipage}\par
-
-WSL resources are shared by Linux processes and Docker; they are not independent allocations. Reported link speeds are not measured throughput. Local traffic can avoid the physical Wi-Fi link, but a co-located generator competes for CPU, RAM and I/O. Experimental measurements distinguish resource use of the generator and backend where possible. Section~\ref{sec:measurement-validity} addresses the validity of measurements on the shared host.
-
-The total experimental dataset is capped at 150 GB (decimal), including PostgreSQL records and indexes, RAG documents, clauses and embeddings, and synthetic attachment payloads. Docker images, WAL, temporary files, logs and maintenance workspace are additional overhead, not part of this dataset budget. The reported 200 GB of free disk space leaves approximately 50 GB for overhead and working space when the full dataset budget is used, although actual disk consumption will depend on the experiment. The allocation between relational data, RAG and attachments is experiment-specific; a uniform fraction of every production entity is not required.
-
-Table~\ref{tab:environment} describes the initial host and runtime inventory. Experimental reporting includes power settings, application and database configuration, dependency versions, dataset characteristics and load-generator placement.
-
-\clearpage
-\subsection{Validation scope}
-The study distinguishes the hypothetical production requirements from the experimental configuration and the infrastructure estimated to satisfy those requirements:
-\begin{itemize}
-\item \textbf{Production requirements:} the target demand, retained-data volumes and service-level objectives defined in this section.
-\item \textbf{Experimental configuration:} the hardware, software, synthetic data and workload actually used in each benchmark.
-\item \textbf{Projected infrastructure requirements:} the capacity, resources and deployment configuration projected to meet the production requirements, based on measurements and explicit architectural assumptions.
-\end{itemize}
-
-Experimental allocations are specified in Section~\ref{sec:dataset-dimensions}. The limits of inference from reduced datasets and simulated services are consolidated in Section~\ref{sec:method-limitations}. Full logical capacity, annual growth and redundancy requirements are evaluated through architectural analysis and calculations rather than extrapolation of storage performance.
-
-Public experiments use synthetic data and do not expose original client data. Dataset-generation verification is distinct from application scalability evidence.
-
-% ===== Append completed case-study sections here =====
-\clearpage
-\section{Baseline architecture and benchmark methodology}
-The study follows the progressive engineering scope in Section~\ref{sec:incremental}. Table~\ref{tab:benchmark-overview} distinguishes iterative scaling from end-of-stage validation; the detailed procedures appear in Section~\ref{sec:testing}.
-
-\begin{minipage}{\linewidth}
-\captionof{table}{Overview of the benchmarking methodology.}\label{tab:benchmark-overview}
-\small
-\begin{tabularx}{\linewidth}{>{\bfseries}p{0.25\linewidth} Y Y}
-\toprule
-Aspect & Iterative scaling & End-of-stage validation\\
-\midrule
-Workload & Individual request categories & Representative mixed workload\\
-Demand & Prescribed sustained, extended-peak and burst profiles & Sustained demand with repeated short bursts; separate failure injection where applicable\\
-Execution & Relevant tests are repeated after improvements & Integrated validation after individual requirements are satisfied\\
-Measurements & Basic performance and resource metrics; targeted diagnostics & Applicable acceptance and recovery measurements\\
-Correctness & Basic response checks and targeted verification & Comprehensive applicable checks and global reconciliation\\
-Evidence & Limitations, engineering decisions and comparative results & Integrated performance, reliability, recovery and correctness results\\
-\bottomrule
-\end{tabularx}
-\end{minipage}\par
-
-\subsection{Existing application architecture}
-The architectural reference is the public repository README for the pre-scaling RAG implementation on \texttt{main}. The proposed baseline release identifier is \texttt{v1.1.0}.\source{ref:readme} Figure~\ref{fig:baseline-architecture} summarizes its documented production Compose deployment. Caddy publishes HTTPS, forwarding API requests over the private Docker network; the local development configuration is documented separately in the README.
-
-\begin{minipage}{\linewidth}
-\centering
-\begin{tikzpicture}[x=1cm,y=1cm, every node/.style={font=\small}, component/.style={draw=teal,fill=pale,rounded corners=3pt,align=center,minimum height=0.95cm,inner sep=5pt}, connection/.style={->,thick,draw=muted}]
-\node[component,minimum width=4.2cm] (client) at (0,0) {Browser / React interface};
-\node[component,minimum width=5.1cm] (caddy) at (0,-1.65) {Caddy / HTTPS\\Built Vite frontend and API proxy};
-\node[component,minimum width=5.1cm] (api) at (0,-3.3) {FastAPI backend\\Routes, services, ORM and AI adapters};
-\node[component,minimum width=3.25cm] (db) at (-5.35,-5.15) {PostgreSQL 16\\pgvector};
-\node[component,minimum width=3.25cm] (files) at (-1.75,-5.15) {Host attachment\\storage};
-\node[component,minimum width=3.05cm] (scan) at (1.75,-5.15) {ClamAV\\Malware scanning};
-\node[component,minimum width=3.25cm] (ai) at (5.35,-5.15) {AI provider\\Anthropic / Ollama};
-\draw[connection] (client) -- node[right,font=\scriptsize]{HTTPS} (caddy);
-\draw[connection] (caddy) -- node[right,font=\scriptsize]{\texttt{/api/*}} (api);
-\foreach \n in {db,files,scan,ai}{\draw[connection] (api.south) -- (\n.north);}
-\end{tikzpicture}
-\captionof{figure}{Documented production deployment and backend dependencies. Ollama is an optional Compose service; Anthropic is an external API.}\label{fig:baseline-architecture}
-\end{minipage}\par
-
-\textbf{Application and persistence.} The Python API uses Pydantic schemas, service-layer business logic, SQLAlchemy 2.0 models and Alembic migrations. PostgreSQL holds the relational inspection records, audit events and regulatory retrieval data. Site-history queries combine inspection, finding, regulation and evidence context. Attachment metadata is persisted separately from files on mounted host storage.
-
-\textbf{Access and operations.} OAuth2 password authentication issues signed JWTs; role hierarchy and inspector assignment checks control protected actions. Uploads undergo content validation and, when enabled, ClamAV scanning. The deployment includes health endpoints, persistent data paths, audit logging, backup and restore workflows.
-
-\textbf{AI and regulatory data.} Site analysis supports deterministic mock, Anthropic and local Ollama modes. Live output is schema-validated and checked against evidence references for human review. BOE legislation is imported as ordered clauses; Ollama-generated embeddings are persisted in pgvector and synchronized according to document freshness and embedding fingerprints.
-
-
-\subsection{Incremental scaling methodology}\label{sec:incremental}
-The enterprise requirements in Section~1 remain the final objective. Three business scenarios model progressive organizational growth: a medium business with 150 employees, a large business with 4,000 employees, and a multinational with 100,000 employees. The scenarios assume one, two and three equally populated time regions respectively, with one active region at a time.
-
-The reference demand model retains the conservative rounding in Section~1. For workforce $N$ and number of regions $r$, the sustained rate is scaled from the multinational reference as
-\[
-\lambda(N,r)=125\frac{N}{100{,}000}\frac{3}{r}.
-\]
-All retained-data volumes scale with workforce, not the number of time regions. Regulations and rules also scale linearly as a modelling simplification; the average remains 30 rules per regulation.
-
-\par\noindent\begin{minipage}{\linewidth}
-\captionof{table}{Business scenarios and target workloads.}\label{tab:scenarios}
-\small\renewcommand{\arraystretch}{1.0}
-\begin{tabularx}{\linewidth}{Y r r r}
-\toprule
-\textbf{Parameter} & \textbf{Medium} & \textbf{Large} & \textbf{Multinational}\\
-\midrule
-Employees & 150 & 4,000 & 100,000\\
-Time regions & 1 & 2 & 3\\
-Sustained (req/s) & 0.5625 & 7.5 & 125\\
-Extended peak (req/s) & 1.125 & 15 & 250\\
-Burst (req/s) & 2.8125 & 37.5 & 625\\
-\midrule
-Clients & 2,250 & 60,000 & 1,500,000\\
-Sites & 2,475 & 66,000 & 1,650,000\\
-Inspectors & 75 & 2,000 & 50,000\\
-Regulations & 150 & 4,000 & 100,000\\
-Rules & 4,500 & 120,000 & 3,000,000\\
-Certifications & 34,650 & 924,000 & 23,100,000\\
-Findings & 346,500 & 9,240,000 & 231,000,000\\
-Attachments & 693,000 & 18,480,000 & 462,000,000\\
-\textbf{Total modelled entities} & \textbf{1,083,600} & \textbf{28,896,000} & \textbf{722,400,000}\\
-\midrule
-Logical attachment storage & 3.465 TB & 92.4 TB & 2.31 PB\\
-Annual attachment growth & 495 GB & 13.2 TB & 330 TB\\
-Sustained payload (Mbps) & 1.8 & 24 & 400\\
-Extended peak payload (Mbps) & 3.6 & 48 & 800\\
-Burst payload (Mbps) & 9 & 120 & 2,000\\
-\bottomrule
-\end{tabularx}
-\end{minipage}\par
-
-The request mix, attachment size distribution, seven-year retention horizon, normal-operation latency objectives, success rates and burst recovery requirements are unchanged across scenarios. Failure-specific requirements vary by stage (Section~\ref{sec:resilience}). Table~\ref{tab:scenarios} specifies production targets, not the physical dataset or measured performance. Experimental allocations are defined in Section~\ref{sec:dataset-dimensions}.
-
-The engineering scope progresses from scalability to resilience and high availability as defined in Section~\ref{sec:resilience}. Each stage builds on the preceding architecture.
-
-At each stage, individual workloads establish the limitations of the existing architecture and guide successive improvements. Workload and dataset size may be varied independently to isolate limitations. Relevant tests are repeated following each modification; integrated validation is reserved for stage completion. Section~\ref{sec:testing} defines the test procedures.
-
-\clearpage
-\subsection{Common testing methodology}\label{sec:testing}
-The procedures apply at the rates and dataset sizes appropriate to each business stage (Table~\ref{tab:scenarios}). Short-duration individual tests support iterative scaling. A long-duration mixed test assesses the integrated architecture at stage completion, followed by isolated failure injection at the large and multinational stages.
-
-\subsubsection{General testing principles}\label{sec:test-principles}
-\begin{itemize}
-\item \textbf{Controlled comparisons.} Baseline and modified configurations are compared at the same submitted demand, dataset, workload composition and test conditions. Configuration, hardware, software versions, seeds, initial state and deviations are recorded. Traffic and retained-data volumes may also be varied independently to isolate limitations. Individual operation tests complement mixed-workload tests; the latter expose competition between operations for shared resources.
-\item \textbf{Open-loop demand.} Requests are submitted independently of previous response times. For a stream with target rate $\lambda$ requests/s, successive submission intervals are jittered uniformly over $[0.5/\lambda,1.5/\lambda]$ seconds. The expected interval is $1/\lambda$. Actual submission rate and completed throughput are reported separately. A generator unable to sustain the prescribed rate represents an experimental limitation. Individual categories use the rates derived from Tables~\ref{tab:scenarios} and~\ref{tab:mix}, without an artificial minimum rate that would distort the workload. For example, medium-stage authentication averages one request every 178 s.
-\item \textbf{Reproducible payloads.} Attachment sizes follow the seeded distribution in Figure~\ref{fig:attachment-pdf}. Attachment sizes and jittered arrival intervals are generated independently (Section~\ref{sec:dataset-reproducibility}); the target payload bandwidth is an expected long-run average. Mixed tests retain the specified request proportions; operation and payload selection follow Sections~\ref{sec:workloads} and~\ref{sec:synthetic-data}.
-\item \textbf{Measurement boundaries.} Warm-up, sustained measurement, elevated demand, recovery and final draining are distinguished. A request is assigned to the phase in which it was submitted, even if it completes later. Recovery is evaluated against the applicable responsiveness and backlog requirements while normal submissions continue. Final draining stops new submissions and is a post-measurement waiting period used to let accepted work settle before integrity reconciliation. End-to-end latency is recorded by operation category; AI acceptance and completion are separate measurements. Pending or failed operations are reported rather than silently removed from the results.
-\item \textbf{Performance and correctness.} Each category is assessed against its own targets in Tables~\ref{tab:latency}--\ref{tab:recovery}. Sample counts, observed errors and actual workload rates accompany latency percentiles. Low sample counts may make a percentile or reliability conclusion inconclusive. In those cases the result is reported as inconclusive rather than forced into a pass/fail conclusion. An apparent performance improvement does not compensate for loss of data integrity, unauthorized access or incorrect results.
-\item \textbf{Verification and resource monitoring.} Workload-specific correctness checks follow Section~\ref{sec:dataset-verification}. Initial resource measurements and the incremental introduction of diagnostic instrumentation follow Section~\ref{sec:benchmarking-tools}. Measurements required by the formal acceptance criteria remain applicable. The AI provider simulation and its calibration budget are specified in Section~\ref{sec:workloads}.
-\end{itemize}
-
-\clearpage
-\subsubsection{Short-duration tests}\label{sec:short-tests}
-Short-duration individual tests evaluate each of the seven workload categories at its prescribed share of the sustained, extended-peak and burst rates. This gives 21 workload/profile combinations per stage (63 across the three stages), not a fixed number of executions. Within each category, testing progresses from sustained demand to extended peak and then burst. A demonstrated application limitation leads to targeted investigation and repetition of the relevant tests following an improvement. Previously passed tests are repeated when the modification could affect their results. The peak and burst tests begin at sustained demand and include recovery under continued sustained demand.
-
-\begin{minipage}{\linewidth}
-\captionof{table}{Short-duration workload phases and measurement windows.}\label{tab:short-phases}
-\small
-\begin{tabularx}{\linewidth}{Y r Y}
-\toprule
-\textbf{Profile} & \textbf{Submission rate} & \textbf{Measurement after stabilization}\\
-\midrule
-Sustained & $\lambda$ & 5 min (standard operations); 10 min (AI completion)\\
-Extended peak & $2\lambda$ & 10 min at peak, then sustained recovery\\
-Short burst & $5\lambda$ & 60 s at burst, then sustained recovery\\
-\bottomrule
-\end{tabularx}
-\end{minipage}\par
-
-The stabilization window is 5 min for standard operations and AI acceptance and 10 min for AI completion. Iterative tests use basic performance and resource observations to establish whether the workload can proceed to measurement. A clear application limitation may end a run earlier. Failure to establish stabilization within twice the applicable window (10 or 20 min) constitutes a stabilization failure when attributable to the application; insufficient evidence or a generator limitation is reported as inconclusive. Warm-up and recovery are additional to the phase durations in Table~\ref{tab:short-phases}.
-
-
-Figure~\ref{fig:short-profiles} shows the sequence of test phases. The pre-event sustained measurement establishes normal behaviour before elevated demand. Final draining starts only after new submissions stop.
-
-\begin{minipage}{\linewidth}
-\centering
-\begin{tikzpicture}[x=0.98cm,y=0.70cm,every node/.style={font=\scriptsize}, rate/.style={draw=teal,very thick}, boundary/.style={draw=muted!55,densely dashed}]
-\foreach \name/\y/\level/\duration in {Sustained/9.0/1/{},Extended peak/4.5/2/{10 min},Short burst/0/5/{60 s}}{
-  \begin{scope}[shift={(0,\y)}]
-  \node[anchor=west,font=\small\bfseries,text=navy] at (0,3.0) {\name};
-  \fill[muted!8] (0,0) rectangle (2.1,2.55);
-  \fill[muted!17] (2.1,0) rectangle (4.4,2.55);
-  \fill[teal!10] (4.4,0) rectangle (7.2,2.55);
-  \ifnum\level=1
-    \fill[muted!8] (7.2,0) rectangle (14.2,2.55);
-    \draw[rate] (0,.5)--(7.2,.5)--(7.2,0)--(14.2,0);
-    \node at (10.7,-.36) {Final draining};
-    \draw[boundary] (7.2,0)--(7.2,2.55);
-  \else
-    \fill[orange!15] (7.2,0) rectangle (9.5,2.55);
-    \fill[teal!16] (9.5,0) rectangle (12.2,2.55);
-    \fill[muted!8] (12.2,0) rectangle (14.2,2.55);
-    \draw[rate] (0,.5)--(7.2,.5)--(7.2,{.5*\level})--(9.5,{.5*\level})--(9.5,.5)--(12.2,.5)--(12.2,0)--(14.2,0);
-    \node[align=center] at (8.35,-.36) {\duration};
-    \node at (10.85,-.36) {Recovery};
-    \node[align=center] at (13.2,-.36) {Final draining};
-    \foreach \x in {7.2,9.5,12.2}{\draw[boundary] (\x,0)--(\x,2.55);}
-    \node[anchor=east,text=muted] at (-.12,{.5*\level}) {$\level\lambda$};
-  \fi
-  \draw[->,muted] (0,0)--(14.5,0);
-  \draw[muted] (0,0)--(0,2.55);
-  \node[anchor=east,text=muted] at (-.12,.5) {$\lambda$};
-  \foreach \x in {2.1,4.4}{\draw[boundary] (\x,0)--(\x,2.55);}
-  \node at (1.05,-.36) {Warm-up};
-  \node at (3.25,-.36) {Stabilization};
-  \node[align=center] at (5.8,-.36) {Sustained measurement};
-  \end{scope}
-}
-\node[anchor=east,text=muted] at (14.5,-.88) {Time (schematic)};
-\end{tikzpicture}
-\captionof{figure}{Submitted demand during the three short-duration test profiles. Each begins at the sustained rate $\lambda$. The sustained measurement lasts 5 min for standard operations or 10 min for AI completion. The peak and burst recovery clocks start when demand returns to $\lambda$; final draining has zero submitted demand. Phase widths are illustrative, not time-scaled.}\label{fig:short-profiles}
-\end{minipage}\par
-
-\textbf{Stabilization criteria.} For iterative and formal tests, the prescribed submission rate is achieved, completed throughput is consistent with that demand over the observation period, and latency and memory consumption show no persistent upward trend. These criteria are assessed using ordinary performance and resource measurements, without prescribed rolling percentile windows or quantitative short-duration growth limits. Sparse observations may limit confidence. A stable but saturated resource does not establish adequate capacity if performance requirements are not met.
-
-\textbf{Short-test evaluation and recovery.} Percentiles are calculated from all applicable request latencies in each measurement phase. Sustained and extended-peak tests use steady-load objectives; burst requests use burst objectives (Table~\ref{tab:latency}). The sample-dependent reliability rule in Section~\ref{sec:extended-tests} applies. Individual tests screen for limitations; low observation counts do not establish long-term reliability.
-
-After a peak or burst, submissions continue at the sustained rate. Recovery is assessed against the absolute steady-load latency, throughput and error-rate requirements, not against the exact pre-event latency. Following a burst, normal API and AI acceptance responsiveness must recover within 60 s and the AI backlog must return to its normal pre-burst level within 20 min (Table~\ref{tab:recovery}). Ordinary post-burst measurements and reconciled analysis submissions and outcomes establish recovery where sufficient evidence is available. If observations are too sparse to establish compliance with a deadline, the result is inconclusive. Peak recovery is assessed separately without a prescribed deadline. Final draining begins only after new submissions stop.
-
-\subsubsection{Long-duration tests}\label{sec:extended-tests}
-A long-duration mixed workload is the principal normal-operation end-of-stage test. It begins after the individual workload profiles have been evaluated and their identified limitations resolved. Sustained demand with repeated short bursts exposes cross-workload contention, longer-term resource growth and recovery behaviour. Dedicated long-duration individual tests and separate short-duration mixed tests are optional diagnostics rather than mandatory configurations. Other targeted stress tests include unusually large unpaginated collections, maximum-size concurrent transfers and sustained overload. In particular, the mixed extended-peak profile may be investigated separately; the standard mixed test does not establish simultaneous 10 min peak capacity across all categories.
-
-The non-AI reliability target is 99.99\%. Under an independent Bernoulli model, observing zero failures in $n$ trials supports a one-sided 95\% lower confidence bound of at least 99.99\% when
-\[
-(0.9999)^n\leq 0.05,\qquad n\geq\frac{\ln(0.05)}{\ln(0.9999)}\approx29{,}955.82.
-\]
-The minimum integer is 29,956 evaluated outcomes, rounded to 30,000 for planning. Pending submissions must be reconciled before statistical evaluation.
-
-The planned mixed-workload measurement duration $T$ uses the total sustained submission rate $\lambda$ and a planning target of 30,000 submitted requests, bounded between 1 h and 8 h:
-\[
- T=\min\!\left(8\ \mathrm{h},\ \max\!\left(1\ \mathrm{h},\frac{30{,}000}{\lambda}\right)\right).
-\]
-Here $\lambda$ uses time units consistent with $T$. This target concerns total mixed submissions, not 30,000 observations in each category. Stabilization and final draining are additional to the measurement duration.
-
-\begin{minipage}{\linewidth}
-\captionof{table}{Planned end-of-stage mixed-workload measurement duration (rounded to the nearest minute).}\label{tab:extended-duration}
-\small
-\begin{tabularx}{\linewidth}{Y r r r}
-\toprule
-\textbf{Parameter} & \textbf{Medium} & \textbf{Large} & \textbf{Multinational}\\
-\midrule
-Sustained rate (req/s) & 0.5625 & 7.5 & 125\\
-Measurement duration & 8 h & 1 h 7 min & 1 h\\
-\bottomrule
-\end{tabularx}
-\end{minipage}\par
-
-\textbf{Repeated bursts.} A mandatory burst starts 10 min after stabilization. Thereafter, each eligible steady-load minute has probability $1/240$ of initiating a burst, using a fixed random seed. The synthetic assumption of two additional bursts per eight eligible hours gives $p=2/(8\times60)=1/240$ per eligible minute. This corresponds to one additional burst per four eligible hours on average; the mandatory initial burst guarantees at least one disturbance. Each burst raises demand to five times the sustained rate for 60 s. A new burst may begin while recovery from an earlier burst is still being observed, but two burst phases may not overlap. Interrupted recoveries are reported separately; any deadline already missed before the next burst remains a failure. Recovery after the final burst is assessed normally. Actual arrival counts, burst times and recovery durations are reported. The planned duration is based on sustained demand; additional burst traffic changes the observed request count. Figure~\ref{fig:long-profile} illustrates the schedule and a recovery interrupted by a subsequent burst.
-
-\begin{minipage}{\linewidth}
-\centering
-\begin{tikzpicture}[x=0.97cm,y=0.64cm,every node/.style={font=\scriptsize}]
-\fill[muted!8] (0,0) rectangle (1.4,6.6);
-\fill[muted!17] (1.4,0) rectangle (3.3,6.6);
-\foreach \a/\b in {5.4/6.25,8.0/8.85,10.3/11.15}{\fill[orange!17] (\a,0) rectangle (\b,6.6);}
-\fill[teal!11] (6.25,0) rectangle (8.0,6.6);
-\fill[teal!11] (8.85,0) rectangle (9.85,6.6);
-\fill[teal!11] (11.15,0) rectangle (12.45,6.6);
-\fill[muted!8] (13.3,0) rectangle (14.6,6.6);
-\draw[->,muted] (0,3.6)--(14.8,3.6);
-\draw[muted] (0,3.6)--(0,6.6);
-\node[anchor=west,font=\small\bfseries,text=navy] at (0,7.05) {Submitted demand};
-\node[anchor=east,text=muted] at (-.12,4.1) {$\lambda$};
-\node[anchor=east,text=muted] at (-.12,6.1) {$5\lambda$};
-\draw[teal,very thick] (0,4.1)--(5.4,4.1)--(5.4,6.1)--(6.25,6.1)--(6.25,4.1)--(8,4.1)--(8,6.1)--(8.85,6.1)--(8.85,4.1)--(10.3,4.1)--(10.3,6.1)--(11.15,6.1)--(11.15,4.1)--(13.3,4.1)--(13.3,3.6)--(14.6,3.6);
-\node[align=center,text=navy] at (5.825,6.85) {Mandatory};
-\node[align=center,text=navy] at (8.425,6.85) {Random};
-\node[align=center,text=navy] at (10.725,6.85) {Random};
-\draw[<->,muted] (3.3,4.85)--(5.4,4.85) node[midway,above]{10 min};
-\node[align=center] at (.7,3.16) {Warm-up};
-\node[align=center] at (2.35,3.16) {Stabilize};
-\node[align=center] at (4.35,3.16) {Sustained};
-\node[align=center] at (7.125,3.16) {Recovery};
-\node[align=center] at (9.35,3.16) {Recovery};
-\node[align=center] at (11.8,3.16) {Recovery};
-\node[align=center] at (13.95,3.16) {Drain};
-\node[anchor=west,font=\small\bfseries,text=navy] at (0,2.55) {Outstanding work};
-\draw[->,muted] (0,0)--(14.8,0) node[right]{Time};
-\draw[muted] (0,0)--(0,2.35);
-\draw[dashed,muted] (0,.38)--(13.3,.38);
-\draw[navy,thick] (0,.38)--(5.4,.38) .. controls (5.7,1.05) and (6,1.55) .. (6.25,1.6) .. controls (6.9,1.2) and (7.5,.95) .. (8,.85) .. controls (8.3,1.65) and (8.6,2.25) .. (8.85,2.3) .. controls (9.2,1.6) and (9.6,.38) .. (9.85,.38)--(10.3,.38) .. controls (10.6,.95) and (10.9,1.5) .. (11.15,1.6) .. controls (11.6,.9) and (12,.38) .. (12.45,.38)--(13.3,.38)--(14,0)--(14.6,0);
-\node[font=\scriptsize,anchor=south] at (7.15,1.65) {Not yet cleared};
-\draw[->,muted] (7.55,1.62)--(7.98,.91);
-\draw[<->,muted] (3.3,-.48)--(13.3,-.48) node[midway,below]{1--8 h measurement (schematic)};
-\end{tikzpicture}
-\captionof{figure}{Illustrative long-duration test with repeated 60 s bursts. The first burst is mandatory; subsequent bursts occur randomly and may interrupt recovery, but cannot overlap another active burst. Here the second burst begins before the first backlog has returned to normal. The final drain follows the measurement interval. Phase widths and backlog values are schematic.}\label{fig:long-profile}
-\end{minipage}\par
-
-
-\textbf{Reliability acceptance.} Non-AI errors are assessed separately for each category, including categories within the mixed workload. For fewer than 30,000 observations, at most two unexpected failures are permitted as a preliminary acceptance rule. At or above 30,000 observations, the observed error rate must be at most 0.01\% (equivalently, at most $\lfloor0.0001n\rfloor$ failures for $n$ observations). AI outcomes and internal failures are recorded, but simulated AI results are not used to establish real-provider reliability. Integrity and authorization violations remain unacceptable at any sample size.
-
-For formal validation, the measured error rate and a one-sided 95\% confidence bound are reported with the sample count. Passing the observed error-rate criterion is not equivalent to meeting that confidence bound. Correlated errors and limited sample sizes constrain the inference; low-volume categories may remain inconclusive even after 8 h.
-
-\textbf{Sustained behaviour.} The mixed test applies the common stabilization criteria and operation-specific absolute latency objectives. It also assesses changes over a longer interval:
-\begin{itemize}
-\item \textbf{Latency drift:} The comparison uses p50 and p95 in the first and final 10 min of steady measurement, excluding burst and recovery periods. Neither percentile may increase by more than 5\%; absolute latency requirements still apply to the corresponding phases. Insufficient eligible observations are reported as inconclusive.
-\item \textbf{Memory:} Persistent growth must not exceed 1 MB/h per service. The slope is estimated by linear regression over 21 samples at 30 s intervals in the final 10 min of steady measurement. A 10 min slope can be sensitive to measurement noise; the full post-stabilization memory series is retained for interpretation.
-\item \textbf{Burst recovery:} The same burst latency and recovery criteria apply to every generated burst. Normal latency drift and resource-growth criteria are assessed outside burst and recovery intervals. Error-rate requirements apply throughout, including bursts and recovery; failed requests are not omitted from reliability counts.
-\end{itemize}
-
-\textbf{Functional and data-integrity validation.} Workload-specific verification and global reconciliation follow Section~\ref{sec:dataset-verification}. Expensive independent checks take place after draining, outside the measurement period. The resulting evidence applies to the tested configuration, not every possible concurrency or failure sequence.
-
-\subsubsection{Failure injection tests}\label{sec:failure-tests}
+\subsection{End-of-stage failure injection tests}\label{sec:failure-tests}
 The seven isolated fault scenarios in Section~\ref{sec:resilience} are tested at the large and multinational stages, using the mixed workload at the corresponding sustained request rate. Each scenario is evaluated separately. The medium stage retains the normal correctness and safe-error-handling requirements without a dedicated failure-injection suite. No specific recovery architecture is assumed.
 
 \textbf{Procedure.}
@@ -762,10 +764,57 @@ Figure~\ref{fig:resilience-vs-ha} shows how service interruption and recovery ar
 
 \textbf{Acceptance criteria.} The measured interruption, degradation, error outcomes and recovery times are compared with the applicable requirements in Section~\ref{sec:resilience}. Permitted fault-induced interruptions are reported separately from normal-operation reliability. Scenario-specific backlog clearance, fault isolation, manual-intervention policy and integrity requirements remain applicable throughout the test.
 
-
 \clearpage
+\subsection{Experimental environment and validation scope}
+The baseline experimental configuration uses the existing personal laptop, with the application and load generator sharing the same physical host. Scaling decisions are based on experimental evidence rather than a preselected infrastructure. The machine is not intended to store the complete target production dataset.
+
+\par\noindent\begin{minipage}{\linewidth}
+\captionof{table}{Initial experimental host and runtime inventory.}\label{tab:environment}
+\begin{tabularx}{\linewidth}{>{\bfseries}l Y}
+\toprule
+\multicolumn{2}{l}{\textbf{Physical host}}\\
+\midrule
+CPU & Intel Core i5-1235U; 10 physical cores (2 P, 8 E), 12 logical processors\\
+Memory & 16 GiB installed (2 $\times$ 8 GiB; 3200 MT/s), 15.7 GiB usable\\
+Storage & 512 GB NVMe SSD, PSEJN512GA87EC0; approx. 477 GiB volume\\
+Free disk at inventory & 200 GB (reported)\\
+GPU & Integrated Intel Iris Xe Graphics\\
+OS & Windows 11 Home 26H2, build 26300.10075 (reported)\\
+Physical network & Realtek RTL8822CE Wi-Fi (802.11ac); reported link 86.7 Mbps at inventory\\
+\midrule
+\multicolumn{2}{l}{\textbf{Linux and container environment}}\\
+\midrule
+WSL & 2.3.24.0; Ubuntu distribution running under WSL2\\
+Linux kernel & 5.15.153.1-2\\
+CPU allocation & 12 logical processors visible to Ubuntu and Docker\\
+Memory allocation & 8 GiB configured; 7.76 GiB reported by Docker\\
+Swap & 4 GiB configured; GUI applications disabled\\
+Docker & 27.2.0; build 3ab4256 (client reported)\\
+Docker Compose & v2.29.2-desktop.2\\
+Virtual network & Hyper-V WSL Ethernet; 10 Gbps reported link\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+WSL resources are shared by Linux processes and Docker; they are not independent allocations. Reported link speeds are not measured throughput. Local traffic can avoid the physical Wi-Fi link, but a co-located generator competes for CPU, RAM and I/O. Experimental measurements distinguish resource use of the generator and backend where possible. Section~\ref{sec:measurement-validity} addresses the validity of measurements on the shared host.
+
+The total experimental dataset is capped at 150 GB (decimal), including PostgreSQL records and indexes, RAG documents, clauses and embeddings, and synthetic attachment payloads. Docker images, WAL, temporary files, logs and maintenance workspace are additional overhead, not part of this dataset budget. The reported 200 GB of free disk space leaves approximately 50 GB for overhead and working space when the full dataset budget is used, although actual disk consumption will depend on the experiment. The allocation between relational data, RAG and attachments is experiment-specific; a uniform fraction of every production entity is not required.
+
+Table~\ref{tab:environment} describes the initial host and runtime inventory. Experimental reporting includes power settings, application and database configuration, dependency versions, dataset characteristics and load-generator placement.
+
+\textbf{Validation scope.} The study distinguishes the hypothetical production requirements from the experimental configuration and the infrastructure estimated to satisfy those requirements:
+\begin{itemize}
+\item \textbf{Production requirements:} the target demand, retained-data volumes and service-level objectives defined in Sections~1 and~2.
+\item \textbf{Experimental configuration:} the hardware, software, synthetic data and workload actually used in each benchmark.
+\item \textbf{Projected infrastructure requirements:} the capacity, resources and deployment configuration projected to meet the production requirements, based on measurements and explicit architectural assumptions.
+\end{itemize}
+
+Experimental allocations are specified in Section~\ref{sec:dataset-dimensions}. The limits of inference from reduced datasets and simulated services are consolidated in Section~\ref{sec:method-limitations}. Full logical capacity, annual growth and redundancy requirements are evaluated through architectural analysis and calculations rather than extrapolation of storage performance.
+
+Public experiments use synthetic data and do not expose original client data. Dataset-generation verification is distinct from application scalability evidence.
+
 \subsection{Workload specifications}\label{sec:workloads}
-The workloads in this section define the operations submitted by the load generator, independently of the test duration and traffic profile in Section~\ref{sec:testing}. The category proportions in Table~\ref{tab:mix} apply to mixed tests; individual tests use the corresponding category rate derived from Table~\ref{tab:scenarios}. The same operation specifications apply across business stages unless explicitly stated. All selections involving randomness use reproducible seeds. Synthetic payloads, record distributions and verification rules are deferred to Section~2.5.
+The workloads in this section define the operations submitted by the load generator, independently of the test duration and traffic profile in Section~\ref{sec:testing}. The category proportions in Table~\ref{tab:mix} apply to end-of-stage mixed tests; isolated operation tests use the corresponding category rate derived from Table~\ref{tab:scenarios}. The same operation specifications apply across business stages unless explicitly stated. All selections involving randomness use reproducible seeds. Synthetic payloads, record distributions and verification rules are deferred to Section~\ref{sec:synthetic-data}.
 
 \subsubsection{List browsing and related-data retrieval}
 The read workload represents two common user activities: browsing collections to locate records and retrieving related information for an identified site or record. Each accounts for 41\% of overall traffic. These categories describe the purpose of an API request, not the number of joins or its measured execution cost; a large-offset list query may be more expensive than a filtered relational query.
@@ -861,7 +910,7 @@ The mixed workload uses a single open-loop request submission schedule with jitt
 \begin{itemize}
 \item All categories share the same underlying dataset. Record selection follows Section~\ref{sec:dataset-selection}; newly created records may naturally appear in query results.
 \item Requests are independent of previous request completion and are not submitted in artificial batches.
-\item Each category is evaluated independently against its applicable requirements. The same mixture is used for the end-of-stage long-duration and failure-injection tests.
+\item Each category is evaluated independently against its applicable requirements. The same mixture is used for the end-of-stage endurance and failure injection tests.
 \end{itemize}
 
 Section~\ref{sec:synthetic-data} specifies filter combinations, entity and identity selection, synthetic payloads, file-size increments and expected-state reconciliation.
@@ -951,7 +1000,7 @@ The medium database size excluding historical audits is derived by subtraction; 
 \textbf{Experimental allocations.}
 \begin{itemize}
 \item Medium and large: the full modelled database counts are retained, with physical attachment data reduced to fit the remaining budget.
-\item Multinational individual iterative tests: relevant entity counts and their necessary dependencies are maximized within the budget. Full counts are retained where feasible. The resulting counts are recorded for every test.
+\item Multinational isolated operation tests: relevant entity counts and their necessary dependencies are maximized within the budget. Full counts are retained where feasible. The resulting counts are recorded for every test.
 \item Multinational integrated tests: up to 100 GB is allocated to the database and 50 GB to attachment data. Historical audit events are omitted to preserve space for operational records and relationships; historical audit queries are outside the workload, and new audit events are generated normally. The projected database size of 305.047 GB, excluding historical audit events (Table~\ref{tab:revised-capacity}), exceeds the 100 GB database allocation for integrated multinational tests. The actual counts are selected within the budget, with growth and working-space allowances. Additional smaller datasets reveal how latency, throughput and resource consumption change with database size and help identify nonlinear behaviour.
 \end{itemize}
 
@@ -1179,7 +1228,7 @@ and the workload selects randomly from the top decile. This is a proxy for inspe
 
 \clearpage
 \subsubsection{Correctness and data-integrity verification}\label{sec:dataset-verification}
-The load generator maintains an independent request ledger. It records intended operations, payloads and identifiers, expected outcomes, actual responses and relevant timings; attachment operations also record expected content hashes. Initial counts, field values, relationships and expected payloads are available from the initial dataset or an independent snapshot. Lightweight response checks are performed for every request. Iterative tests investigate unexpected errors and verify operations relevant to the tested workload and engineering modification. End-of-stage tests apply all applicable workload-specific checks and comprehensive global reconciliation. Independent SQL and storage verification takes place after outstanding operations have drained, before restoring the dataset. Verification code must not reuse the application service queries under test. The additional CPU and I/O overhead of load-generator checks is monitored, even where it is excluded from reported HTTP latency.
+The load generator maintains an independent request ledger. It records intended operations, payloads and identifiers, expected outcomes, actual responses and relevant timings; attachment operations also record expected content hashes. Initial counts, field values, relationships and expected payloads are available from the initial dataset or an independent snapshot. Lightweight response checks are performed for every request. Isolated operation tests investigate unexpected errors and verify operations relevant to the tested workload and engineering modification. End-of-stage tests apply all applicable workload-specific checks and comprehensive global reconciliation. Independent SQL and storage verification takes place after outstanding operations have drained, before restoring the dataset. Verification code must not reuse the application service queries under test. The additional CPU and I/O overhead of load-generator checks is monitored, even where it is excluded from reported HTTP latency.
 
 \begin{minipage}{\linewidth}
 \captionof{table}{Read-response verification coverage when detailed read verification is applicable.}\label{tab:read-verification}
@@ -1198,7 +1247,7 @@ Exact expected field values and page contents &Yes&No\\
 \end{tabularx}
 \end{minipage}\par
 
-\textbf{List and related-data reads.} In relevant individual read-only tests, independent SQL establishes the expected response for each distinct endpoint and page or filter combination exercised. During mixed tests, concurrent writes may change collections and pagination offsets, so the final database is not an authoritative snapshot of historical responses. Exact historical comparisons are therefore omitted in mixed tests.
+\textbf{List and related-data reads.} In relevant isolated read-only operation tests, independent SQL establishes the expected response for each distinct endpoint and page or filter combination exercised. During mixed tests, concurrent writes may change collections and pagination offsets, so the final database is not an authoritative snapshot of historical responses. Exact historical comparisons are therefore omitted in mixed tests.
 
 \textbf{Creation.} During execution, verification covers success status, schema, returned identity and matching submitted fields. Afterwards, each committed creation is reconciled with its ledger entry, persisted values, parent links and applicable audit events. The checks detect duplicate or partial records and unexpected creations. Table counts are reconciled from initial counts and committed additions; a timeout may have committed and must be investigated independently of the HTTP outcome. A failed operation must not leave a partial state.
 
@@ -1213,7 +1262,7 @@ Exact expected field values and page contents &Yes&No\\
 
 \textbf{Authentication.} Independent verification covers expected credential acceptance or rejection, successful response schema, token signature, expiry, user identity and relevant permission claims. Rejected requests must not return access tokens. Local token verification occurs outside measured HTTP latency. User state, permissions and applicable audit events are checked after execution. Deliberately invalid credentials that are correctly rejected count as successful test operations; accepting invalid credentials is a critical security failure. Invalid tokens, unexpected rejection, timeouts and server errors are failures.
 
-\textbf{Global reconciliation.} End-of-stage tests reuse the workload-specific verification procedures to reconcile the entire affected database and storage state, including applicable audit events and unfinished work. During iterative testing, the scope is limited to the relevant operations and changes. All committed writes are retained until verification has finished. Any confirmed integrity or security violation fails the test irrespective of latency or ordinary error thresholds.
+\textbf{Global reconciliation.} End-of-stage tests reuse the workload-specific verification procedures to reconcile the entire affected database and storage state, including applicable audit events and unfinished work. During isolated operation tests, the scope is limited to the relevant operations and changes. All committed writes are retained until verification has finished. Any confirmed integrity or security violation fails the test irrespective of latency or ordinary error thresholds.
 
 \clearpage
 \subsubsection{Reproducibility and dataset restoration}\label{sec:dataset-reproducibility}
@@ -1260,7 +1309,7 @@ The generator bypasses API and service layers using SQLAlchemy Core batch insert
 \subsection{Benchmarking and observability tools}
 \label{sec:benchmarking-tools}
 
-The benchmarking infrastructure follows the same incremental engineering approach as the application itself. Initial instrumentation concentrates on measurements required to identify performance limitations and evaluate compliance with the system requirements. Additional instrumentation, diagnostic procedures, monitoring infrastructure and automation are introduced during the scaling process when their benefits justify the associated development effort and complexity. The distinction between iterative scaling and end-of-stage validation is summarized in Table~\ref{tab:benchmark-overview}.
+The benchmarking infrastructure follows the same incremental engineering approach as the application itself. Initial instrumentation concentrates on measurements required to identify performance limitations and evaluate compliance with the system requirements. Additional instrumentation, diagnostic procedures, monitoring infrastructure and automation are introduced during the scaling process when their benefits justify the associated development effort and complexity. The distinction between isolated operation and end-of-stage tests is summarized in Table~\ref{tab:benchmark-overview}.
 
 \subsubsection{Load generation}
 \label{sec:load-generation}
@@ -1279,7 +1328,7 @@ The load generator supports the following capabilities:
 \item Identification of benchmark phases and demand transitions.
 \end{itemize}
 
-The same load generator supports iterative scaling and end-of-stage validation. Its implementation and configuration are evaluated against its ability to reproduce the prescribed request rates without becoming a significant limitation of the experiment.
+The same load generator supports isolated operation and end-of-stage tests. Its implementation and configuration are evaluated against its ability to reproduce the prescribed request rates without becoming a significant limitation of the experiment.
 
 \subsubsection{Application performance metrics}
 \label{sec:application-metrics}
@@ -1365,7 +1414,7 @@ Visualization & Locust's existing visualization capabilities and Python-generate
 \bottomrule
 \end{tabularx}
 \end{minipage}\par
-During iterative scaling, retained measurements concentrate on the evidence required to characterize performance limitations, justify engineering decisions and evaluate the resulting improvements. End-of-stage validation retains the measurements required to demonstrate compliance with the applicable acceptance criteria. Measurements used for combined analysis include timestamps that allow correlation with significant benchmark events and changes in demand.
+During isolated operation tests, retained measurements concentrate on the evidence required to characterize performance limitations, justify engineering decisions and evaluate the resulting improvements. End-of-stage validation retains the measurements required to demonstrate compliance with the applicable acceptance criteria. Measurements used for combined analysis include timestamps that allow correlation with significant benchmark events and changes in demand.
 
 \subsubsection{Benchmark execution and evaluation}
 \label{sec:benchmark-execution}
@@ -1407,7 +1456,7 @@ Synthetic embeddings & Normalized random vectors need not reproduce real embeddi
 Simulated AI provider & Calibration is limited; simulated provider behaviour cannot establish live-provider throughput, cost or reliability.\\
 Shared experimental host & Load generation, verification and backend services compete for resources; local networking does not reproduce geographically distributed clients.\\
 Finite samples and durations & Sparse requests and correlated failures limit statistical confidence; finite runs cannot prove indefinite sustained capacity.\\
-Targeted iterative verification & Regressions unrelated to the modification may be detected only at end-of-stage validation; discarded intermediate states cannot be retrospectively verified.\\
+Targeted isolated-operation verification & Regressions unrelated to the modification may be detected only at end-of-stage validation; discarded intermediate states cannot be retrospectively verified.\\
 Mixed read verification & Response checks and final integrity checks do not establish exact historical read results under concurrent writes.\\
 Concurrent update verification & Final-state checks and audit events do not prove every intermediate state or reliably establish commit order.\\
 Seeded workload & Reproducible intended submissions do not imply identical concurrent execution or transaction ordering.\\

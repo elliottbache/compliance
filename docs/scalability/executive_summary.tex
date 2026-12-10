@@ -11,12 +11,12 @@
 \definecolor{pale}{HTML}{EAF3F3}
 \hypersetup{colorlinks=true,urlcolor=teal,linkcolor=navy,pdftitle={Backend Scalability Engineering: Executive Summary},pdfauthor={Elliott Bache}}
 \setlength{\parindent}{0pt}
-\setlength{\parskip}{2pt}
+\setlength{\parskip}{1pt}
 \setlength{\tabcolsep}{5pt}
 \renewcommand{\arraystretch}{1.03}
 \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
 \titleformat{\section}{\large\bfseries\color{navy}}{\thesection.}{0.5em}{}
-\titlespacing*{\section}{0pt}{6pt}{2pt}
+\titlespacing*{\section}{0pt}{5pt}{2pt}
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\small\color{muted} COMPLIANCE / SCALABILITY CASE STUDY}
@@ -28,12 +28,12 @@
 {\LARGE\bfseries\color{teal} Backend Scalability Engineering}\par
 {\large\color{muted} A FastAPI and PostgreSQL case study --- Executive summary}\par
 {\small Elliott Bache \enspace | \enspace \href{https://github.com/elliottbache/compliance}{github.com/elliottbache/compliance}}\par
-{\small\color{muted} Requirements and experimental design \enspace | \enspace 9 December 2026 \enspace | \enspace v0.9.1}\par
+{\small\color{muted} Requirements and experimental design \enspace | \enspace 10 December 2026 \enspace | \enspace v0.9.2}\par
 \vspace{2pt}
-\section{Workload modelling and scalability requirements}
-Compliance is a Python/FastAPI and PostgreSQL application for managing inspections, findings, regulatory requirements and attachments. This independent scalability extension of the original professional application investigates scalability, resilience and high availability for a backend that could serve a hypothetical multinational Testing, Inspection and Certification (TIC) organization. The study targets self-managed infrastructure, followed by AWS. Demand and performance targets are not measured production traffic or achieved benchmark results.
+\section{Workload modelling}
+Compliance is a FastAPI/PostgreSQL application for inspections, findings, regulatory requirements and attachments. This study investigates scalability, resilience and high availability for a hypothetical multinational Testing, Inspection and Certification (TIC) organization, on self-managed infrastructure followed by AWS. Demand and performance targets are not measured production results.
 
-\textbf{Demand model.} The workforce of \href{https://www.sgs.com/en/our-company/about-sgs}{SGS} provides a scale reference, not actual traffic data. Assumptions: 85\% application access, 25\% active participation, one request/min per active user and one active time region (conservative rounding). Traffic comprises 41\% list browsing, 41\% related-data retrieval, 7\% writes, 6\% uploads, 2\% downloads, 2\% AI and 1\% authentication.
+\textbf{Demand model.} The workforce of \href{https://www.sgs.com/en/our-company/about-sgs}{SGS} is a scale reference, not actual traffic data. Assumptions: 85\% access, 25\% active participation, one request/min per active user and one active time region (conservative rounding). Traffic: 41\% list browsing, 41\% related-data retrieval, 7\% writes, 6\% uploads, 2\% downloads, 2\% AI and 1\% authentication.
 
 \textbf{Three business scenarios.} Data volumes scale with workforce; traffic also reflects time regions. All stages share seven-year retention and service-level objectives.
 \par\noindent\begin{tabularx}{\linewidth}{Y r r r}
@@ -51,7 +51,10 @@ Logical attachment storage & 3.465 TB & 92.4 TB & 2.31 PB\\
 Peak burst payload bandwidth & 9 Mbps & 120 Mbps & 2 Gbps\\
 \bottomrule
 \end{tabularx}\par
-Multinational data include 23.1M certifications, 231M findings and 462M attachments (mean 5 MB, maximum 100 MB). Logical storage grows by 330 TB/year, excluding overhead and redundancy. Entity counts refer to the original model, not physical row counts; database estimates include supporting tables and a provisional overhead factor of two.
+Multinational data include 23.1M certifications, 231M findings and 462M attachments (mean 5 MB, max. 100 MB). Logical storage grows by 330 TB/year, excluding overhead and redundancy. Modelled entities are not physical row counts; DB estimates include supporting tables and a provisional overhead factor of two.
+
+\section{System requirements and benchmarking strategy}
+\textbf{Test overview.} The 80 mandatory configurations comprise 63 isolated operation tests (21 per stage, one request category at a time), three mixed end-of-stage endurance tests (one per stage) and 14 mixed end-of-stage failure injection tests (seven each at large and multinational stages).
 
 \textbf{End-to-end latency objectives.} Steady targets apply at sustained and extended peak load. Burst limits apply to requests submitted during the burst.\par
 \noindent\begin{tabularx}{\linewidth}{Y r r r r}
@@ -72,15 +75,22 @@ AI analysis completion & 60 s & 5 min & 5 min & 12 min\\
 {\small\color{muted}Each operation category is evaluated separately, even where targets coincide.}\par
 \textbf{Reliability and recovery.} Success targets are 99.99\% per non-AI category and 99.9\% for completed AI analyses, including bursts. Following a burst, normal API and AI acceptance responsiveness must recover within 60 s; the AI backlog must return to pre-burst levels within 20 min. Authorization, correctness and data integrity remain essential.
 
-\textbf{Workload specifications.} Browsing uses the last five pages (100 records/page); filtered reads use compatible IDs and pagination for large collections where supported. Site histories and AI select active sites from the top decile by related record counts. Writes comprise 80\% inserts and 20\% updates; concurrent writes are allowed. Authentication includes 5\% invalid credentials.
+\textbf{Workload specifications.} Browsing uses the last five pages (100 records/page); filtered reads use compatible IDs and pagination where supported. Site histories and AI select the top decile of active sites by related record counts. Writes: 80\% inserts, 20\% updates; concurrent writes allowed. Authentication: 5\% invalid credentials.
 
-\textbf{Synthetic dataset design.} A seeded generator uses bounded batch inserts against the application schema, bypassing the API. Independent validation of the medium dataset confirms exact population counts, relationship means and cardinality bounds, with no errors or warnings. Maximum cumulative probability differences are below 6.2 percentage points across all relationship distributions; mean attachment size differs from the target by less than 0.5\%.
+\textbf{Synthetic dataset design.} A seeded generator uses bounded batch inserts, bypassing the API. Independent medium-scale validation confirms exact population counts, relationship means and bounds, with no errors or warnings. Maximum cumulative probability differences are below 6.2 percentage points; mean attachment-size deviation is below 0.5\%.
 
-\textbf{Dataset capacity.} The measured medium database (0.763 GB) projects to 20.136 GB at the large stage and 305.047 GB at the multinational stage excluding historical audits. Integrated multinational tests allocate 100 GB to the database and 50 GB to attachments, omitting historical audits but retaining new audit writes.
+\textbf{Dataset capacity.} The measured medium database (0.763 GB) projects to 20.136 GB at large scale and 305.047 GB at multinational scale without historical audits. Integrated multinational tests allocate 100 GB to the database and 50 GB to attachments, omitting historical audits but retaining new audit writes.
 
 \newpage
+\section{Baseline architecture and benchmark methodology}
+\textbf{Baseline.} FastAPI, SQLAlchemy, PostgreSQL/pgvector, React/Vite, Caddy, host attachment storage, ClamAV and Anthropic/Ollama are documented in the existing deployment. The designated pre-scaling baseline is \texttt{v1.1.0}.
+
+\textbf{Isolated operation tests.} Individual request categories progress through sustained, extended-peak and burst demand (21 configurations per stage), with targeted retesting after improvements. Sustained measurements last 5 min (10 min for AI completion), with 10 min peaks and 60 s bursts. Stabilization uses throughput and latency/memory trends; recovery uses absolute service objectives.
+
+\textbf{End-of-stage endurance tests.} One mixed test per stage runs for 1--8 h under sustained demand with repeated 60 s bursts. The 30,000 total-request planning target is not a per-category reliability sample. Long-term latency drift (maximum 5\%), memory growth (1 MB/h per service) and recovery are assessed. Mixed extended peaks and individual endurance runs are optional diagnostics.
+
 \section{Resilience and high-availability requirements}
-Engineering scope expands progressively: medium businesses target scalability with safe error handling, correctness, security and normal-operation reliability; large businesses add resilience; the multinational adds high availability and automatic application recovery. Seven isolated component-failure scenarios are specified for sustained workload. These are study requirements, not demonstrated recovery capabilities.
+Engineering scope expands progressively: medium businesses target scalability with safe error handling, correctness, security and normal-operation reliability; large businesses add resilience; the multinational adds high availability and automatic application recovery. Seven isolated component-failure scenarios are evaluated under sustained mixed demand in end-of-stage tests at the large and multinational stages. These are study requirements, not demonstrated recovery capabilities.
 
 \textbf{Failure duration and maximum service interruption.} Interruption includes any application recovery needed to resume the affected operation; it need not last as long as the original component failure.
 \par\noindent\begin{tabularx}{\linewidth}{Y r r r r}
@@ -103,20 +113,13 @@ ClamAV unavailable & 20 min & 20 min & 40 min & 10 min\\
 
 \textbf{Deferred operations.} AI and upload acceptance retain normal targets outside permitted interruptions; unscanned files remain quarantined. Backlogs normalize after restoration: AI in 30 min, scanning in 10 min (large) or 20 min (multinational). Resources and outstanding work remain monitored.
 
-\section{Baseline architecture and benchmark methodology}
-\textbf{Baseline.} FastAPI, SQLAlchemy, PostgreSQL/pgvector, React/Vite, Caddy, host attachment storage, ClamAV and Anthropic/Ollama are documented in the existing deployment. The proposed pre-scaling baseline is release \texttt{v1.1.0} (publication pending).
+\textbf{End-of-stage failure injection tests.} Each fault is introduced separately under sustained mixed demand at the large and multinational stages; results are separate from normal-operation reliability.
 
-\textbf{Iterative scaling.} Individual workloads progress through sustained, extended-peak and burst demand (21 configurations per stage), with targeted retesting after improvements. Sustained measurements last 5 min (10 min for AI completion), with 10 min peaks and 60 s bursts. Stabilization uses throughput and latency/memory trends; recovery uses absolute service objectives.
-
-\textbf{End-of-stage validation.} One mixed test per stage runs for 1--8 h under sustained demand with repeated 60 s bursts. The 30,000 total-request planning target is not a per-category reliability sample. Long-term latency drift (maximum 5\%), memory growth (1 MB/h per service) and recovery are assessed. Mixed extended peaks and individual endurance runs are optional diagnostics.
-
-\textbf{Failure injection tests.} Each fault is introduced separately under sustained mixed demand at the large and multinational stages; results are separate from normal-operation reliability.
-
-\textbf{Correctness and reproducibility.} All requests receive basic response checks. Iterations verify affected operations; end-of-stage tests reconcile database state, applicable file hashes, relationships and audit events independently of application queries. Mixed reads use response-level checks. Integrity or security violations fail tests. Seeds, a request ledger, a manifest and restored initial state support comparisons.
+\textbf{Correctness and reproducibility.} All requests receive basic response checks. Isolated operation tests verify affected operations; end-of-stage tests reconcile database state, applicable file hashes, relationships and audit events independently of application queries. Mixed reads use response-level checks. Integrity or security violations fail tests. Seeds, a request ledger, a manifest and restored initial state support comparisons.
 
 \textbf{Storage and AI simulation.} Mocked permanent storage retains actual HTTP payload transfers, validation and scanning. AI uses real query embeddings, vector retrieval and prompt assembly, with synthetic stored vectors and a simulated provider (99.3\% assumed per-call success, 10 min timeout; calibration capped at 100 paid calls and USD~10).
 
 \textbf{Benchmarking tools.} Locust with custom open-loop scheduling measures submission rates, throughput, latency, errors and transferred volumes. Native PostgreSQL, OS and Docker tools monitor database size, connections and resources. Existing logs, CSV/JSON and Python plots support evaluation; additional instrumentation is introduced as needed.
 
-\textbf{Experimental scope and limitations.} Initial tests use an i5-1235U laptop (10 cores, 16 GiB RAM, 512 GB NVMe), Docker/WSL2 (8 GiB RAM, 4 GiB swap), a co-located generator and a 150 GB dataset cap. Reduced data sizes, omitted historical audits, shared resources and finite samples limit inference. Simulations do not establish permanent storage durability or live AI capacity, cost, reliability or semantic quality. Storage performance is not extrapolated to 2.31 PB. Final-state checks do not prove every transient concurrent state. Targeted iterative checks may miss unrelated regressions until stage completion. Dataset validation and storage measurements do not establish application scalability.
+\textbf{Experimental scope and limitations.} Initial tests use an i5-1235U laptop (10 cores, 16 GiB RAM, 512 GB NVMe), Docker/WSL2 (8 GiB RAM, 4 GiB swap), a co-located generator and a 150 GB dataset cap. Reduced data sizes, omitted historical audits, shared resources and finite samples limit inference. Simulations do not establish permanent storage durability or live AI capacity, cost, reliability or semantic quality. Storage performance is not extrapolated to 2.31 PB. Final-state checks do not prove every transient concurrent state. Targeted checks in isolated operation tests may miss unrelated regressions until stage completion. Dataset validation and storage measurements do not establish application scalability.
 \end{document}
