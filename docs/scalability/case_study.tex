@@ -47,11 +47,14 @@
 % v0.18.0 -- Handover 07: completed generator, measured medium dataset, revised capacity projections and reproducibility.
 % v0.18.1 -- Condense generator verification and relocate capacity and attachment evidence.
 % v0.18.2 -- Reorganize requirements and testing methodology; add benchmark coverage tables.
+% v0.18.3 -- Specify failure injection measurement phases and cross-reference all test profiles.
+% v0.18.4 -- Consolidate fault requirements and define fixed failure-test measurement windows.
+% v0.18.5 -- Use stabilization measurements as the failure-test reference.
 {\Huge\bfseries\color{teal} Backend Scalability Engineering}\par
 {\Large\color{muted} A FastAPI and PostgreSQL case study}\par
 \vspace{2pt}
 {\normalsize Elliott Bache \enspace | \enspace \href{https://github.com/elliottbache/compliance}{github.com/elliottbache/compliance}}\par
-{\small\color{muted} 10 December 2026 \enspace | \enspace v0.18.2}\par
+{\small\color{muted} 11 December 2026 \enspace | \enspace v0.18.5}\par
 \vspace{4pt}
 \section{Workload modelling}
 \subsection{Context and scope}
@@ -347,7 +350,7 @@ End-of-stage & Resilience and high availability & Multinational & Mixed & $1\tim
 \end{tabularx}
 \end{minipage}\par
 
-The multiplier refers to the applicable sustained rate. Durations refer to measurement at the stated demand or to the injected fault, not the complete execution including stabilization, recovery and draining. Detailed profiles and recovery windows are specified in Sections~\ref{sec:short-tests}, \ref{sec:extended-tests} and~\ref{sec:failure-tests}. The mandatory configurations total 22 for the medium stage, 29 for the large stage and 29 for the multinational stage (80 overall: 63 isolated operation, three endurance and 14 failure injection configurations). Repeated runs and optional diagnostic tests are not included in this count.
+The multiplier refers to the applicable sustained rate. Durations refer to measurement at the stated demand or to the injected fault, not the complete execution including warm-up, stabilization, recovery and draining. Detailed phase durations and demand profiles are given for isolated operation tests in Table~\ref{tab:short-phases} and Figure~\ref{fig:short-profiles}, for endurance tests in Table~\ref{tab:extended-duration} and Figure~\ref{fig:long-profile}, and for failure injection tests in Table~\ref{tab:failure-phases} and Figure~\ref{fig:failure-profile}. The mandatory configurations total 22 for the medium stage, 29 for the large stage and 29 for the multinational stage (80 overall: 63 isolated operation, three endurance and 14 failure injection configurations). Repeated runs and optional diagnostic tests are not included in this count.
 
 \textbf{Engineering objectives.} Isolated operation tests primarily establish scalability and identify bottlenecks; endurance tests assess sustained integrated performance and reliability. Failure injection tests assess resilience (safe degradation, isolation and recovery) and, at the multinational stage, high availability (bounded interruption while an internal component remains unavailable).
 
@@ -475,23 +478,23 @@ AI processing backlog returned to pre-burst levels & 20 min\\
 Normal responsiveness refers to the steady-load latency and error-rate objectives at the prescribed sustained demand. AI backlog recovery does not require the system to have no outstanding analyses: new submissions continue at 2.5/s. Sections~\ref{sec:short-tests} and~\ref{sec:extended-tests} define the recovery measurement procedures. Operations must preserve application correctness, authorization and data integrity under concurrent access; throughput improvements do not justify weakening these guarantees.
 
 \subsection{Isolated operation tests}\label{sec:short-tests}
-Isolated operation tests evaluate each of the seven workload categories at its prescribed share of the sustained, extended-peak and burst rates. This gives 21 workload/profile combinations per stage (63 across the three stages), not a fixed number of executions. Within each category, testing progresses from sustained demand to extended peak and then burst. A demonstrated application limitation leads to targeted investigation and repetition of the relevant tests following an improvement. Previously passed tests are repeated when the modification could affect their results. The peak and burst tests begin at sustained demand and include recovery under continued sustained demand.
+Isolated operation tests evaluate each of the seven workload categories at its prescribed share of the sustained, extended-peak and burst rates. This gives 21 workload/profile combinations per stage (63 across the three stages), not a fixed number of executions. Within each category, testing progresses from sustained demand to extended peak and then burst. A demonstrated application limitation leads to targeted investigation and repetition of the relevant tests following an improvement. Previously passed tests are repeated when the modification could affect their results. The peak and burst tests begin at sustained demand and include recovery under continued sustained demand. Table~\ref{tab:short-phases} and Figure~\ref{fig:short-profiles} specify the three profiles; the category-specific request rates follow Tables~\ref{tab:scenarios} and~\ref{tab:mix}.
 
 \begin{minipage}{\linewidth}
-\captionof{table}{Isolated operation test phases and measurement windows.}\label{tab:short-phases}
+\captionof{table}{Isolated operation test phases and measurement windows after stabilization. The sustained reference window is 5 min for standard operations or 10 min for AI completion.}\label{tab:short-phases}
 \small
-\begin{tabularx}{\linewidth}{Y r Y}
+\begin{tabularx}{\linewidth}{p{.17\linewidth} Y Y Y}
 \toprule
-\textbf{Profile} & \textbf{Submission rate} & \textbf{Measurement after stabilization}\\
+\textbf{Profile} & \textbf{Sustained reference ($\lambda$)} & \textbf{Elevated demand} & \textbf{Recovery ($\lambda$)}\\
 \midrule
-Sustained & $\lambda$ & 5 min (standard operations); 10 min (AI completion)\\
-Extended peak & $2\lambda$ & 10 min at peak, then sustained recovery\\
-Short burst & $5\lambda$ & 60 s at burst, then sustained recovery\\
+Sustained & 5 or 10 min & None & None\\
+Extended peak & 5 or 10 min & $2\lambda$ for 10 min & Until normal operation; no fixed deadline\\
+Short burst & 5 or 10 min & $5\lambda$ for 60 s & 60 s responsiveness; 20 min AI backlog, as applicable\\
 \bottomrule
 \end{tabularx}
 \end{minipage}\par
 
-The stabilization window is 5 min for standard operations and AI acceptance and 10 min for AI completion. Isolated operation tests use basic performance and resource observations to establish whether the workload can proceed to measurement. A clear application limitation may end a run earlier. Failure to establish stabilization within twice the applicable window (10 or 20 min) constitutes a stabilization failure when attributable to the application; insufficient evidence or a generator limitation is reported as inconclusive. Warm-up and recovery are additional to the phase durations in Table~\ref{tab:short-phases}.
+The stabilization window is 5 min for standard operations and AI acceptance and 10 min for AI completion. Isolated operation tests use basic performance and resource observations to establish whether the workload can proceed to measurement. A clear application limitation may end a run earlier. Failure to establish stabilization within twice the applicable window (10 or 20 min) constitutes a stabilization failure when attributable to the application; insufficient evidence or a generator limitation is reported as inconclusive. Warm-up, stabilization and final draining are additional to the fixed measurement windows in Table~\ref{tab:short-phases}. Recovery lasts as required to evaluate the applicable criteria.
 
 
 Figure~\ref{fig:short-profiles} shows the sequence of test phases. The pre-event sustained measurement establishes normal behaviour before elevated demand. Final draining starts only after new submissions stop.
@@ -554,17 +557,22 @@ The planned mixed-workload measurement duration $T$ uses the total sustained sub
 \[
  T=\min\!\left(8\ \mathrm{h},\ \max\!\left(1\ \mathrm{h},\frac{30{,}000}{\lambda}\right)\right).
 \]
-Here $\lambda$ uses time units consistent with $T$. This target concerns total mixed submissions, not 30,000 observations in each category. Stabilization and final draining are additional to the measurement duration.
+Here $\lambda$ uses time units consistent with $T$. This target concerns total mixed submissions, not 30,000 observations in each category. Stabilization and final draining are additional to the measurement duration. The stage-specific rates and durations are given in Table~\ref{tab:extended-duration}; Figure~\ref{fig:long-profile} shows the demand and recovery phases.
 
 \begin{minipage}{\linewidth}
-\captionof{table}{Planned end-of-stage mixed-workload measurement duration (rounded to the nearest minute).}\label{tab:extended-duration}
+\captionof{table}{End-of-stage endurance demand and measurement duration by business stage (rounded to the nearest minute).}\label{tab:extended-duration}
 \small
 \begin{tabularx}{\linewidth}{Y r r r}
 \toprule
 \textbf{Parameter} & \textbf{Medium} & \textbf{Large} & \textbf{Multinational}\\
 \midrule
 Sustained rate (req/s) & 0.5625 & 7.5 & 125\\
+Burst rate (req/s) & 2.8125 & 37.5 & 625\\
 Measurement duration & 8 h & 1 h 7 min & 1 h\\
+First burst after stabilization & 10 min & 10 min & 10 min\\
+Duration of each burst & 60 s & 60 s & 60 s\\
+Responsiveness recovery deadline & 60 s & 60 s & 60 s\\
+AI backlog recovery deadline & 20 min & 20 min & 20 min\\
 \bottomrule
 \end{tabularx}
 \end{minipage}\par
@@ -631,11 +639,11 @@ The three business scenarios defined in Section~\ref{sec:business-scenarios} pro
 
 Figure~\ref{fig:resilience-vs-ha} illustrates the distinction between component failure, service interruption and performance recovery using the database failure scenario.
 
-\textbf{Common failure requirements.} Seven scenarios are defined in Tables~\ref{tab:failure-large}--\ref{tab:failure-multi-behaviour}. They specify the required behaviour under sustained traffic at the corresponding business scale, without prescribing the recovery architecture.
+\textbf{Common failure requirements.} Seven scenarios are defined in Tables~\ref{tab:failure-phases} and~\ref{tab:failure-behaviour}. They specify the required behaviour under sustained traffic at the corresponding business scale, without prescribing the recovery architecture.
 \begin{itemize}
 \item Failure duration is the interval for which the injected component fault persists. Maximum service interruption is the maximum interval of user-visible unavailability of the affected operation, including any recovery required to resume service. Recovery after restoration refers to recovery once the original component is restored, except where a separate service-performance recovery deadline is specified. A recovery described as immediate is assumed to finish in 60 s.
 \item Normal latency and error-rate requirements continue for unaffected operations, except for the explicit worker-failure latency allowance. During the permitted interruption, affected operations may fail safely; these failures are excluded from the normal error-rate acceptance calculation for the affected category only. Requests failing because of the fault must return a controlled error within 1 s. Failures beyond the permitted interruption are counted; failure-injection results are separate from normal-operation reliability results.
-\item Where a 10\% latency increase is permitted, the reference is the measured pre-failure latency (corresponding operation and percentile), not the absolute limits in Table~\ref{tab:latency}. The normal error-rate requirement still applies outside the permitted interruption. Normal performance is required again after recovery.
+\item Where a 10\% latency increase is permitted, the reference is the latency measured over the final successful stabilization window (corresponding operation and percentile), not the absolute limits in Table~\ref{tab:latency}. The normal error-rate requirement still applies outside the permitted interruption. Normal performance is required again after recovery.
 \item Normal-operation resource-growth limits do not apply during the injected failure. Resource consumption and scenario-specific backlog clearance are assessed where applicable. Failure of one component must not cause unrelated operations to fail or exhaust their resources.
 \item Full data integrity and authorization apply throughout: no loss of committed records or accepted work, unintended duplicates, partial unintended changes, corrupted attachments or unauthorized access. Manual intervention refers to application recovery, not to resolving the injected component fault itself.
 \end{itemize}
@@ -644,102 +652,35 @@ Figure~\ref{fig:resilience-vs-ha} illustrates the distinction between component 
 
 During ClamAV outages, upload acceptance and attachment availability are distinct. Uploads are safely stored in quarantine and acknowledged under normal upload latency and reliability objectives outside the permitted acceptance interruption (Table~\ref{tab:latency}). Unscanned files must not be downloadable. The scanning backlog must return to its normal level within the scenario-specific clearance time after ClamAV restoration; the normal availability latency is suspended for files awaiting a scan during the outage and backlog recovery.
 
-\textbf{Large business: resilience (4,000 employees)}
-
-\begin{minipage}{\linewidth}
-\captionof{table}{Large-business failure durations, interruption limits and recovery deadlines.}\label{tab:failure-large}
-\small
-\begin{tabularx}{\linewidth}{Y r r Y c}
-\toprule
-\textbf{Failure scenario} & \textbf{Duration} & \textbf{Max. interruption} & \textbf{Recovery after restoration} & \textbf{Manual}\\
-\midrule
-AI API unavailable & 20 min & None (acceptance) & 30 min backlog & No\\
-AI API returns 5xx & 20 min & None (acceptance) & 30 min backlog & No\\
-Database unavailable & 10 min & 11 min & 1 min & Yes\\
-One FastAPI worker down & 5 min & 1 min & 1 min & Yes\\
-Storage full & 60 min & 61 min & 1 min & Yes\\
-Storage unavailable & 10 min & 11 min & 1 min & Yes\\
-ClamAV unavailable & 20 min & 20 min (acceptance) & 10 min backlog & Yes\\
-\bottomrule
-\end{tabularx}
-\end{minipage}\par
-
-The database and storage interruption limits include the additional one-minute application recovery allowance. The AI and scanning backlog deadlines refer to a return to the normal outstanding-work level, not to an empty system under continuing demand. Attachment availability during a scanning outage follows the deferred-operation rule above.
-
-\begin{minipage}{\linewidth}
-\captionof{table}{Large-business operation and resource requirements during component failures.}\label{tab:failure-large-behaviour}
-\small
-\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{0.25\linewidth} Y Y}
-\toprule
-\textbf{Failure scenario} & \textbf{Affected operations} & \textbf{Other operations and resources}\\
-\midrule
-AI API unavailable or returns 5xx & Normal request acceptance; completion deferred. & Other operations normal; AI backlog accumulates.\\
-Database unavailable & Database-dependent requests cannot proceed; controlled failure until recovery. & No normal service assumed for database-dependent workload; resource use monitored.\\
-One FastAPI worker down & After permitted interruption, latency increase at most 10\%; normal error rate. & Same latency allowance and normal error rate for remaining operations; normal resource use expected.\\
-Storage full & Attachment metadata can be added; file upload fails safely. & Other operations normal; normal resource use expected.\\
-Storage unavailable & File-dependent operations fail safely until recovery. & Other operations normal; normal resource use expected.\\
-ClamAV unavailable & Normal upload acceptance outside permitted interruption; files held in quarantine. & Other operations normal; scanning backlog accumulates.\\
-\bottomrule
-\end{tabularx}
-\end{minipage}\par
-
-Normal resource use in the table is a qualitative expectation, not the normal-operation quantitative growth thresholds during the fault. The permitted metadata-only operation during storage exhaustion must not falsely indicate that a file has been uploaded successfully.
-
 \clearpage
-\textbf{Multinational: resilience and high availability (100,000 employees)}
-
 \begin{minipage}{\linewidth}
-\captionof{table}{Multinational failure durations, interruption limits and recovery deadlines.}\label{tab:failure-multi}
+\captionof{table}{Failure injection durations and quantitative acceptance requirements by business stage (minutes). Measurement begins at fault injection.}\label{tab:failure-phases}
 \small
-\begin{tabularx}{\linewidth}{Y r r Y c}
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\linewidth}{Y *{8}{>{\centering\arraybackslash}p{.078\linewidth}}}
 \toprule
-\textbf{Failure scenario} & \textbf{Duration} & \textbf{Max. interruption} & \textbf{Recovery deadline} & \textbf{Manual}\\
+& \multicolumn{4}{c}{\textbf{Large (7.5 req/s)}} & \multicolumn{4}{c}{\textbf{Multinational (125 req/s)}}\\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}
+\textbf{Failure scenario} & \textbf{Fault} & \textbf{Max. int.} & \textbf{Rec.} & \textbf{Total} & \textbf{Fault} & \textbf{Max. int.} & \textbf{Rec.} & \textbf{Total}\\
 \midrule
-AI API unavailable & 20 min & None (acceptance) & 30 min backlog & No\\
-AI API returns 5xx & 20 min & None (acceptance) & 30 min backlog & No\\
-Database unavailable & 20 min & 2 min & 5 min to normal performance$^{*}$ & No\\
-One FastAPI worker down & 10 min & 0 min & 1 min & No\\
-Storage full & 120 min & 5 min & 1 min & No\\
-Storage unavailable & 20 min & 1 min & 1 min & No\\
-ClamAV unavailable & 40 min & 10 min (acceptance) & 20 min backlog & No\\
+AI API unavailable & 20 & $0^{a}$ & $30^{b}$ & 50 & 20 & $0^{a}$ & $30^{b}$ & 50\\
+AI API returns 5xx & 20 & $0^{a}$ & $30^{b}$ & 50 & 20 & $0^{a}$ & $30^{b}$ & 50\\
+Database unavailable & 10 & 11 & 1 & 11 & 20 & 2 & $5^{c}$ & 20\\
+One FastAPI worker down & 5 & 1 & 1 & 6 & 10 & 0 & 1 & 11\\
+Storage full & 60 & 61 & 1 & 61 & 120 & 5 & 1 & 121\\
+Storage unavailable & 10 & 11 & 1 & 11 & 20 & 1 & 1 & 21\\
+ClamAV unavailable & 20 & $20^{a}$ & $10^{b}$ & 30 & 40 & $10^{a}$ & $20^{b}$ & 60\\
+\midrule
+\textbf{Total measurement} & & & & \textbf{219} & & & & \textbf{333}\\
 \bottomrule
 \end{tabularx}
 \end{minipage}\par
 
-{\small $^{*}$ The database performance recovery deadline is interpreted as five minutes after service resumes, without waiting for restoration of the failed database component. The two-minute interruption limit remains independent; errors after it expires are counted against the normal error-rate target. The remaining recovery deadlines are measured after restoration of the failed component.}
+{\small \textbf{Fault:} prescribed component failure duration. \textbf{Max. int.:} maximum affected-service interruption from fault onset. \textbf{Rec.:} recovery acceptance deadline after component restoration, except as noted. \textbf{Total:} fixed measurement duration (fault + applicable post-restoration recovery window), excluding warm-up, stabilization, final draining and correctness verification. $^{a}$ Interruption limit applies to request acceptance. $^{b}$ Deadline for return to the normal backlog level. $^{c}$ Multinational database performance must recover within 5 min of service resumption, within the fault interval; no additional post-restoration recovery window is allocated.}
 
-\begin{minipage}{\linewidth}
-\captionof{table}{Multinational operation and resource requirements during component failures.}\label{tab:failure-multi-behaviour}
-\small
-\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{0.25\linewidth} Y Y}
-\toprule
-\textbf{Failure scenario} & \textbf{Affected operations} & \textbf{Other operations and resources}\\
-\midrule
-AI API unavailable or returns 5xx & Normal request acceptance; completion deferred. & Other operations normal; AI backlog accumulates.\\
-Database unavailable & Service resumes within 2 min; normal latency and error-rate performance restored within the specified recovery deadline. & Other operations normal; normal resource use expected.\\
-One FastAPI worker down & No service interruption; latency increase at most 10\%; normal error rate. & Same latency allowance and normal error rate for remaining operations; normal resource use expected.\\
-Storage full & After permitted interruption, uploads resume; latency increase at most 10\%; normal error rate. & Other operations normal; normal resource use expected.\\
-Storage unavailable & After permitted interruption, file-dependent operations resume; latency increase at most 10\%; normal error rate. & Other operations normal; normal resource use expected.\\
-ClamAV unavailable & Normal upload acceptance outside permitted interruption; files held in quarantine. & Other operations normal; scanning backlog accumulates.\\
-\bottomrule
-\end{tabularx}
-\end{minipage}\par
+The large-business database and storage interruption limits include the additional one-minute application recovery allowance. Manual application recovery is permitted at the large stage except for AI provider failures; it is not permitted at the multinational stage. Resolving the injected fault itself is distinct from manual application recovery.
 
-For the storage and database failures, the maximum interruption is shorter than the component failure duration: restoring the failed component is not a prerequisite for resuming the affected service. ClamAV unavailability instead permits deferred scanning without relaxing the requirement to quarantine unscanned files. The requirements apply to the specified isolated failure scenarios; simultaneous component failures and whole-site disasters are not dimensioned in this study.
-
-\subsection{End-of-stage failure injection tests}\label{sec:failure-tests}
-The seven isolated fault scenarios in Section~\ref{sec:resilience} are tested at the large and multinational stages, using the mixed workload at the corresponding sustained request rate. Each scenario is evaluated separately. The medium stage retains the normal correctness and safe-error-handling requirements without a dedicated failure-injection suite. No specific recovery architecture is assumed.
-
-\textbf{Procedure.}
-\begin{enumerate}[leftmargin=*,nosep,topsep=3pt]
-\item The initial state is established and the mixed sustained workload begins. The common stabilization criteria apply, and pre-failure latency, error rates, resource consumption and any applicable backlog reference are measured.
-\item One fault is introduced and its actual onset is recorded. The fault remains in effect for the duration in Table~\ref{tab:failure-large} or Table~\ref{tab:failure-multi}, while normal workload requests continue. The experiments use an isolated environment; storage-exhaustion tests must not fill the physical host's working disk or compromise unrelated data.
-\item Affected and unaffected categories are observed throughout the fault. Controlled errors, service interruption, resumption, degraded-operation latency, resource behaviour and accumulated work are recorded. For high availability, verification establishes whether service resumes within the allowed interruption while the original failed component is still unavailable.
-\item The failed component is restored after the prescribed duration. The workload continues while application recovery and backlog clearance are measured against the applicable deadlines in Section~\ref{sec:resilience}. Any manual application recovery action is recorded separately from the action that removes the injected fault.
-\item The resulting state is reconciled according to Section~\ref{sec:dataset-verification}, and the environment is restored before the next scenario.
-\end{enumerate}
-
-Figure~\ref{fig:resilience-vs-ha} shows how service interruption and recovery are measured relative to the injected database fault.
+Figure~\ref{fig:resilience-vs-ha} illustrates the separate interruption and performance recovery clocks for the database scenario at both stages. The complete experiment follows Figure~\ref{fig:failure-profile} and Table~\ref{tab:failure-phases}.
 
 \begin{minipage}{\linewidth}
 \centering
@@ -762,7 +703,73 @@ Figure~\ref{fig:resilience-vs-ha} shows how service interruption and recovery ar
 \captionof{figure}{Illustrative database failure at the allowed interruption and recovery limits. The multinational service resumes at 2 min and returns to normal performance at 7 min, before restoration of the failed component. These are requirements, not measured results.}\label{fig:resilience-vs-ha}
 \end{minipage}\par
 
-\textbf{Acceptance criteria.} The measured interruption, degradation, error outcomes and recovery times are compared with the applicable requirements in Section~\ref{sec:resilience}. Permitted fault-induced interruptions are reported separately from normal-operation reliability. Scenario-specific backlog clearance, fault isolation, manual-intervention policy and integrity requirements remain applicable throughout the test.
+
+\begin{minipage}{\linewidth}
+\captionof{table}{Behavioural requirements during component failures at both business stages. Interruption limits and recovery deadlines follow Table~\ref{tab:failure-phases}.}\label{tab:failure-behaviour}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{p{.19\linewidth} Y Y Y}
+\toprule
+\textbf{Failure scenario} & \textbf{Large: affected operations} & \textbf{Multinational: affected operations} & \textbf{Other operations and resources}\\
+\midrule
+AI API unavailable or returns 5xx & Normal request acceptance; completion deferred. & Same as large stage. & Other operations normal; AI backlog accumulates.\\
+Database unavailable & Database-dependent requests fail safely until recovery. & Service resumes and normal performance returns within the specified limits. & Large: no normal service assumed for database-dependent workload; resource use monitored. Multinational: other operations normal; normal resource use expected.\\
+One FastAPI worker down & After permitted interruption, latency increase at most 10\%; normal error rate. & No interruption; latency increase at most 10\%; normal error rate. & Same latency allowance and normal error rate for remaining operations; normal resource use expected.\\
+Storage full & Metadata can be added; upload fails safely. & Uploads resume within the permitted interruption; latency increase at most 10\%; normal error rate. & Other operations normal; normal resource use expected.\\
+Storage unavailable & File-dependent operations fail safely until recovery. & File-dependent operations resume within the permitted interruption; latency increase at most 10\%; normal error rate. & Other operations normal; normal resource use expected.\\
+ClamAV unavailable & Normal upload acceptance outside permitted interruption; files held in quarantine. & Same as large stage. & Other operations normal; scanning backlog accumulates.\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+Normal resource use is a qualitative expectation, not the normal-operation quantitative growth thresholds during the fault. The permitted metadata-only operation during large-stage storage exhaustion must not falsely indicate that a file has been uploaded successfully. For multinational storage and database failures, service must resume while the original component remains unavailable. ClamAV unavailability permits deferred scanning without relaxing quarantine requirements. The requirements apply to isolated failures; simultaneous component failures and whole-site disasters are not dimensioned in this study.
+
+\clearpage
+\subsection{End-of-stage failure injection tests}\label{sec:failure-tests}
+Each of the seven fault scenarios in Section~\ref{sec:resilience} is evaluated separately at the large and multinational stages. All seven request categories run concurrently at the standard mixed-workload proportions (Section~\ref{sec:mixed-workload}). Submitted demand remains at the sustained rate throughout warm-up, stabilization, the injected fault and any post-restoration recovery window: 7.5 requests/s for the large stage and 125 requests/s for the multinational stage. No extended peaks or bursts are introduced. The medium stage has no dedicated failure injection suite. No specific recovery architecture is assumed.
+
+\textbf{Test profile.} Figure~\ref{fig:failure-profile} shows the demand timeline. Table~\ref{tab:failure-phases} specifies the fault duration, interruption limit, recovery deadline and fixed measurement duration for each scenario. Table~\ref{tab:failure-behaviour} specifies the required behaviour.
+
+\begin{minipage}{\linewidth}
+\centering
+\begin{tikzpicture}[x=1.0cm,y=0.85cm,every node/.style={font=\scriptsize},boundary/.style={draw=muted!55,densely dashed}]
+\fill[muted!8] (0,0) rectangle (2.1,2.4);
+\fill[muted!17] (2.1,0) rectangle (5.6,2.4);
+\fill[red!12] (5.6,0) rectangle (9.5,2.4);
+\fill[orange!15] (9.5,0) rectangle (12.8,2.4);
+\fill[muted!8] (12.8,0) rectangle (14.5,2.4);
+\foreach \x in {2.1,5.6,9.5,12.8}{\draw[boundary] (\x,0)--(\x,2.4);}
+\draw[->,muted] (0,0)--(14.8,0) node[below left]{Time};
+\draw[muted] (0,0)--(0,2.4);
+\draw[teal,very thick] (0,1.35)--(12.8,1.35)--(12.8,0)--(14.5,0);
+\node[anchor=east,text=muted] at (-.08,1.35) {$\lambda$};
+\node[anchor=east,text=muted] at (-.08,0) {0};
+\node at (1.05,2.0) {Warm-up};
+\node at (3.85,2.0) {Stabilization};
+\node at (7.55,2.0) {Injected fault};
+\node at (11.15,2.0) {Recovery};
+\node[align=center] at (13.65,2.0) {Final\\draining};
+\node[align=center] at (3.85,.55) {Successful window:\\pre-failure reference};
+\node at (7.55,.55) {Prescribed duration};
+\node[align=center] at (11.15,.55) {Fixed deadline};
+\node[anchor=north] at (5.6,-.1) {Inject fault};
+\node[anchor=north] at (9.5,-.1) {Restore component};
+\end{tikzpicture}
+\captionof{figure}{Failure injection demand profile. The final successful stabilization window provides the pre-failure reference. Sustained mixed demand $\lambda$ continues until final draining. Applicable deadlines and durations are specified in Table~\ref{tab:failure-phases}. The multinational database scenario has no additional post-restoration recovery window; its performance recovery deadline falls within the injected fault. Phase widths are schematic.}\label{fig:failure-profile}
+\end{minipage}\par
+
+\textbf{Procedure.}
+\begin{enumerate}[leftmargin=*,nosep,topsep=3pt]
+\item Establish the initial state, begin warm-up under sustained mixed demand and apply the common stabilization criteria in Section~\ref{sec:short-tests}.
+\item Use measurements over the entire final successful stabilization window as the pre-failure reference: latency, throughput, error rates, resource consumption and applicable backlog levels. If observations for a request category are insufficient, the corresponding comparison is inconclusive unless a violation has already been established.
+\item Immediately after successful stabilization, introduce one fault, record its onset and maintain it for the duration in Table~\ref{tab:failure-phases}. Assess affected and unaffected operations, interruption, resumption, degraded latency, resource behaviour and accumulated work against Tables~\ref{tab:failure-phases} and~\ref{tab:failure-behaviour}. For high availability, assess the applicable deadlines while the original component remains unavailable. Storage exhaustion must not fill the physical host's working disk or compromise unrelated data.
+\item Restore the failed component and continue sustained demand for the full prescribed post-restoration recovery window, where applicable (Table~\ref{tab:failure-phases}). Record actual recovery time as a metric. Normal operation and applicable backlog recovery must be established by the deadline and maintained for the remainder of the measurement window. A missed deadline fails the test; insufficient evidence yields an inconclusive result unless a violation has already been established. Component restoration must not introduce another service interruption in the multinational database scenario. Record manual application recovery separately from fault removal.
+\item At the end of the fixed measurement window, stop new submissions, drain accepted work and reconcile the resulting state according to Section~\ref{sec:dataset-verification}. Restore the environment before the next scenario.
+\end{enumerate}
+
+For example, the large-stage AI provider outage consists of 20 min of provider unavailability and a fixed 30 min backlog recovery window, giving 50 min of measurement under 7.5 requests/s after successful stabilization, excluding warm-up, stabilization and draining.
+
+\textbf{Acceptance criteria.} The measured interruption, degradation, error outcomes and recovery times are evaluated against Tables~\ref{tab:failure-phases} and~\ref{tab:failure-behaviour} and the common requirements in Section~\ref{sec:resilience}. Permitted fault-induced interruptions are reported separately from normal-operation reliability. Scenario-specific backlog clearance, fault isolation, manual-intervention policy and integrity requirements remain applicable throughout the test.
 
 \clearpage
 \subsection{Experimental environment and validation scope}

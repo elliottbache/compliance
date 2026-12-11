@@ -124,7 +124,7 @@ The documented baseline uses FastAPI, SQLAlchemy, PostgreSQL/pgvector, React/Vit
 | End-of-stage | Resilience | Large | Mixed | 1×; 5–60 min faults | 7 |
 | End-of-stage | Resilience and high availability | Multinational | Mixed | 1×; 10–120 min faults | 7 |
 
-Multipliers refer to the applicable sustained rate. Durations refer to measurement at the stated demand or the injected fault, excluding stabilization, recovery and draining. There are **80 mandatory configurations**: 22 medium, 29 large and 29 multinational (63 isolated operation, three endurance and 14 failure injection). Repeated runs and optional diagnostics are additional.
+Multipliers refer to the applicable sustained rate. Durations refer to measurement at the stated demand or the injected fault, excluding warm-up, stabilization, recovery and draining. There are **80 mandatory configurations**: 22 medium, 29 large and 29 multinational (63 isolated operation, three endurance and 14 failure injection). Repeated runs and optional diagnostics are additional.
 
 **Requirements applicability**
 
@@ -209,23 +209,28 @@ The three stages progressively extend the engineering scope:
 
 Seven isolated failures are evaluated under sustained mixed traffic at the large and multinational stages. These are acceptance targets, not measured results.
 
-| Failure scenario | Large: fault duration | Large: max. interruption | Multinational: fault duration | Multinational: max. interruption |
-| --- | ---: | ---: | ---: | ---: |
-| AI API unavailable | 20 min | 0 (acceptance) | 20 min | 0 (acceptance) |
-| AI API returns 5xx | 20 min | 0 (acceptance) | 20 min | 0 (acceptance) |
-| Database unavailable | 10 min | 11 min | 20 min | 2 min |
-| One FastAPI worker down | 5 min | 1 min | 10 min | 0 |
-| Storage full | 60 min | 61 min | 120 min | 5 min |
-| Storage unavailable | 10 min | 11 min | 20 min | 1 min |
-| ClamAV unavailable | 20 min | 20 min (acceptance) | 40 min | 10 min (acceptance) |
+| Failure scenario | Large: fault | Large: max. interruption | Large: recovery | Large: total | Multinational: fault | Multinational: max. interruption | Multinational: recovery | Multinational: total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| AI API unavailable | 20 | 0† | 30‡ | 50 | 20 | 0† | 30‡ | 50 |
+| AI API returns 5xx | 20 | 0† | 30‡ | 50 | 20 | 0† | 30‡ | 50 |
+| Database unavailable | 10 | 11 | 1 | 11 | 20 | 2 | 5§ | 20 |
+| One FastAPI worker down | 5 | 1 | 1 | 6 | 10 | 0 | 1 | 11 |
+| Storage full | 60 | 61 | 1 | 61 | 120 | 5 | 1 | 121 |
+| Storage unavailable | 10 | 11 | 1 | 11 | 20 | 1 | 1 | 21 |
+| ClamAV unavailable | 20 | 20† | 10‡ | 30 | 40 | 10† | 20‡ | 60 |
+| **Total measurement** | | | | **219** | | | | **333** |
+
+All durations are in minutes. Recovery is a fixed acceptance deadline after component restoration except where indicated. Total measurement is the fault duration plus the applicable post-restoration recovery window, excluding warm-up, stabilization, final draining and correctness verification.
+
+† Request acceptance interruption. ‡ Backlog clearance deadline. § Multinational database performance must recover within five minutes of service resumption, during the injected fault; no additional post-restoration recovery window is allocated.
 
 **Common failure requirements**
 
 - **Recovery:** Immediate recovery is assumed to finish in 60 seconds. The multinational database must recover normal performance within five minutes after service resumes.
-- **Latency:** Worker failures at either scale and multinational storage failures permit at most a 10% latency increase over the measured pre-failure latency after the interruption. Unaffected operations retain normal targets subject to the worker-failure allowance.
+- **Latency:** Worker failures at either scale and multinational storage failures permit at most a 10% latency increase over the corresponding latency measured during the final successful stabilization window, after the interruption. Unaffected operations retain normal targets subject to the worker-failure allowance.
 - **Error handling:** Normal error-rate targets exclude only permitted interruptions for affected operations. Fault-induced failed requests must return a controlled error within one second.
 - **Data integrity and security:** Data integrity and authorization requirements apply throughout.
-- **Manual intervention:** Manual application recovery is allowed at the large stage except for AI provider failures, and is not allowed at the multinational stage.
+- **Manual intervention:** Manual application recovery is allowed at the large stage except for AI provider failures, and is not allowed at the multinational stage. Removing the injected component fault is distinct from manual application recovery.
 - **Resource consumption:** Endurance resource-growth limits are suspended during failures, but resource use and outstanding work are monitored.
 
 **Deferred processing requirements**
@@ -235,7 +240,14 @@ Seven isolated failures are evaluated under sustained mixed traffic at the large
 
 ### End-of-stage Failure Injection Tests
 
-At the large and multinational stages, each of the seven faults is introduced separately under sustained mixed demand. Measurements cover pre-failure behaviour, interruption, degraded performance, isolation and recovery. Evaluation uses the scenario-specific resilience and high-availability limits above, records manual recovery separately from fault removal, and reconciles accepted work and persisted data. Deliberate failure results are separate from normal-operation reliability.
+Each of the seven faults is introduced separately under sustained mixed demand (7.5 requests/s at the large stage and 125 requests/s at the multinational stage), without peaks or bursts. Demand remains constant from warm-up through stabilization, fault injection and any post-restoration recovery window.
+
+1. Warm up and apply the common stabilization criteria. Use the entire final successful stabilization window as the pre-failure reference for latency, throughput, errors, resource use and applicable backlog levels.
+2. Inject one fault immediately after stabilization and maintain it for the duration in the failure scenario table above. Assess interruption, degradation, isolation and applicable recovery deadlines while the component remains unavailable.
+3. Restore the component and continue sustained demand for the full prescribed recovery window, where applicable. Record actual recovery time; missing a deadline fails the test. Insufficient observations yield an inconclusive comparison unless a violation has already been established. For the multinational database scenario, service must resume within two minutes and normal performance within five minutes of resumption, while the component remains unavailable for 20 minutes. Restoring it must not introduce another interruption.
+4. Stop submissions at the end of the fixed measurement window, drain accepted work, reconcile persisted state and restore the environment before the next scenario.
+
+Deliberate failure results are separate from normal-operation reliability.
 
 ### Workload Specifications
 
