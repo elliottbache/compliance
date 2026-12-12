@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import yaml
+from dotenv import load_dotenv
 
 from scalability.dataset_generator import __version__
 from scalability.dataset_generator.config import load_config
@@ -100,4 +101,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    load_dotenv(Path(__file__).resolve().parents[1] / ".env")
     raise SystemExit(main())

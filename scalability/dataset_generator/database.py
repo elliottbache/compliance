@@ -24,17 +24,24 @@ from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
 from sqlalchemy.pool import NullPool
 
+from scalability.constants import DATABASE_MARKER
+
 DATABASE_ENV = "BENCHMARK_DATABASE_URL"
-DATABASE_NAME = "compliance_benchmark"
 DATABASE_USER = "compliance_benchmark"
 DATABASE_HOST = "127.0.0.1"
 DATABASE_PORT = 5433
-DATABASE_MARKER = "compliance-scalability-benchmark"
 MIGRATIONS_DIR = Path(__file__).resolve().parents[2] / "backend" / "migrations"
 
 
 class BenchmarkDatabaseError(RuntimeError):
     """The target database does not satisfy a generator safety requirement."""
+
+
+def _get_database_name() -> str:
+    name = os.environ.get("BENCHMARK_DB")
+    if not name:
+        raise BenchmarkDatabaseError("BENCHMARK_DB must be explicitly set")
+    return name
 
 
 def _get_database_url() -> URL:
@@ -50,7 +57,7 @@ def _get_database_url() -> URL:
         url.drivername != "postgresql+psycopg2"
         or url.host != DATABASE_HOST
         or url.port != DATABASE_PORT
-        or url.database != DATABASE_NAME
+        or url.database != _get_database_name()
         or url.username != DATABASE_USER
         or not url.password
         or url.query
@@ -78,7 +85,7 @@ def _verify_target(connection: Connection) -> None:
         )
     ).one()
     if (
-        database != DATABASE_NAME
+        database != _get_database_name()
         or user != DATABASE_USER
         or schema != "public"
         or marker != DATABASE_MARKER

@@ -97,7 +97,7 @@ def clean_dataset(config: GeneratorConfig | None = None) -> bool:
                 db._verify_migrations(connection)
                 names, sequences = _cleanup_plan(connection)
             print(
-                f"Database: {db.DATABASE_NAME} at {db.DATABASE_HOST}:{db.DATABASE_PORT}"
+                f"Database: {db._get_database_name()} at {db.DATABASE_HOST}:{db.DATABASE_PORT}"
             )
             print("Empty tables: " + ", ".join(names))
             print(f"Remove all dataset-specific output: {datasets}")

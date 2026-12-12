@@ -1,0 +1,89 @@
+name: compliance-benchmark
+
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.6-pg16-bookworm
+
+    environment:
+      POSTGRES_USER: ${BENCHMARK_ADMIN_USER:?Required}
+      POSTGRES_DB: ${BENCHMARK_DB:?Required}
+      POSTGRES_PASSWORD: ${BENCHMARK_ADMIN_PASSWORD:?Required}
+
+    volumes:
+      - compliance_benchmark_pgdata:/var/lib/postgresql/data
+
+    ports:
+      - "127.0.0.1:5433:5432"
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 3s
+      timeout: 3s
+      retries: 5
+
+  api:
+    environment:
+      DATABASE_URL: ${BENCHMARK_API_DATABASE_URL:?Required}
+      APP_ENV: development
+      AI_MODE: mock
+
+    volumes:
+      - ../dataset_generator/output/attachments:/workspace/scalability/reference_attachments:ro
+
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: api
+      additional_contexts:
+        repo_root: ../..
+        backend: ../../backend
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+    ports:
+      - "127.0.0.1:8000:8000"
+
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/live', timeout=2).read()",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  locust:
+    profiles:
+      - load-test
+
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: locust
+
+    environment:
+      BENCHMARK_DB: ${BENCHMARK_DB:?Required}
+      DATABASE_URL: ${BENCHMARK_VALIDATION_DATABASE_URL:?Required}
+      LOCUST_HOST: http://api:8000
+      LOCUST_HEADLESS: "true"
+      LOCUST_CSV_FULL_HISTORY: "true"
+
+    volumes:
+      - .:/workspace/scalability/load_testing:ro
+      - ../dataset_generator:/workspace/scalability/dataset_generator:ro
+      - ./output:/workspace/scalability/load_testing/output
+      - ../constants.py:/workspace/scalability/constants.py:ro
+
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  compliance_benchmark_pgdata:
+    external: true
+    name: compliance_benchmark_pgdata

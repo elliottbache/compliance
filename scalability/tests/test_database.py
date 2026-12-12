@@ -8,9 +8,11 @@ from sqlalchemy.exc import IntegrityError
 
 from scalability.dataset_generator import database as db
 
+TEST_DATABASE_NAME = "compliance_benchmark"
+
 VALID_URL = (
     "postgresql+psycopg2://compliance_benchmark:test-only@"
-    "127.0.0.1:5433/compliance_benchmark"
+    f"127.0.0.1:5433/{TEST_DATABASE_NAME}"
 )
 
 
@@ -28,7 +30,7 @@ def test_no_fallback_to_application_database(monkeypatch: pytest.MonkeyPatch) ->
 
 def test_valid_url(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(db.DATABASE_ENV, VALID_URL)
-    assert db._get_database_url().database == db.DATABASE_NAME
+    assert db._get_database_url().database == TEST_DATABASE_NAME
 
 
 @pytest.mark.parametrize(
@@ -53,7 +55,13 @@ def test_unsafe_urls_rejected(url: str, monkeypatch: pytest.MonkeyPatch) -> None
 
 @pytest.fixture
 def verified_row() -> list[object]:
-    return [db.DATABASE_NAME, db.DATABASE_USER, "public", db.DATABASE_MARKER, False]
+    return [
+        TEST_DATABASE_NAME,
+        db.DATABASE_USER,
+        "public",
+        db.DATABASE_MARKER,
+        False,
+    ]
 
 
 def test_verified_target(verified_row: list[object]) -> None:
@@ -225,3 +233,31 @@ def test_empty_batch_and_unselected_table(table: Table) -> None:
         writer.insert_batch(other, [{"id": 1}])
     connection.begin.assert_not_called()
     connection.execute.assert_not_called()
+
+
+@pytest.mark.parametrize("name", [None, ""])
+def test_missing_database_name(
+    name: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if name is None:
+        monkeypatch.delenv("BENCHMARK_DB", raising=False)
+    else:
+        monkeypatch.setenv("BENCHMARK_DB", name)
+
+    monkeypatch.setenv(db.DATABASE_ENV, VALID_URL)
+
+    with pytest.raises(db.BenchmarkDatabaseError, match="BENCHMARK_DB"):
+        db._get_database_url()
+
+
+def test_configurable_database_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    name = "alternative_benchmark"
+    monkeypatch.setenv("BENCHMARK_DB", name)
+    monkeypatch.setenv(
+        db.DATABASE_ENV,
+        f"{VALID_URL.rsplit('/', 1)[0]}/{name}",
+    )
+
+    assert db._get_database_url().database == name

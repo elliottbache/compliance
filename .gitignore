@@ -71,3 +71,6 @@ locustfile.py
 
 # Generated scalability datasets
 /scalability/dataset_generator/output/
+
+# Generated load test results
+/scalability/load_testing/output/
