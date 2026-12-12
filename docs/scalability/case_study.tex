@@ -50,11 +50,12 @@
 % v0.18.3 -- Specify failure injection measurement phases and cross-reference all test profiles.
 % v0.18.4 -- Consolidate fault requirements and define fixed failure-test measurement windows.
 % v0.18.5 -- Use stabilization measurements as the failure-test reference.
+% v0.18.6 -- Assign attachment storage modes and bound real-storage experiments.
 {\Huge\bfseries\color{teal} Backend Scalability Engineering}\par
 {\Large\color{muted} A FastAPI and PostgreSQL case study}\par
 \vspace{2pt}
 {\normalsize Elliott Bache \enspace | \enspace \href{https://github.com/elliottbache/compliance}{github.com/elliottbache/compliance}}\par
-{\small\color{muted} 11 December 2026 \enspace | \enspace v0.18.5}\par
+{\small\color{muted} 12 December 2026 \enspace | \enspace v0.18.6}\par
 \vspace{4pt}
 \section{Workload modelling}
 \subsection{Context and scope}
@@ -329,7 +330,7 @@ Two classes of tests are distinguished by their role in the scaling methodology:
 \item \textbf{Isolated operation tests} exercise one request category at a time across the complete application to identify bottlenecks and evaluate architectural improvements. Each category is tested at its prescribed share of the stage's sustained, extended-peak and burst demand.
 \item \textbf{End-of-stage tests} exercise the integrated application under mixed workloads to assess the applicable stage requirements. These comprise endurance tests at every stage and separate failure injection tests at the large and multinational stages.
 \end{itemize}
-Both classes may be repeated after improvements. The same operation-specific requirements apply where relevant; the scope of verification differs. Table~\ref{tab:benchmark-overview} enumerates the mandatory configurations, and Table~\ref{tab:requirements-applicability} identifies the requirements evaluated in each test.
+Both classes may be repeated after improvements. The same operation-specific requirements apply where relevant; the scope of verification differs. Table~\ref{tab:benchmark-overview} enumerates the mandatory configurations, Table~\ref{tab:test-storage-modes} assigns the attachment storage mode, and Table~\ref{tab:requirements-applicability} identifies the requirements evaluated in each test.
 
 \begin{minipage}{\linewidth}
 \captionof{table}{Mandatory benchmark configurations by test class and business stage.}\label{tab:benchmark-overview}
@@ -345,7 +346,7 @@ Isolated operation & Burst & All & Individual & $5\times$; 60 s & 7\\
 \midrule
 End-of-stage & Endurance & All & Mixed & $1\times$ with $5\times$ bursts; 1--8 h & 1\\
 End-of-stage & Resilience & Large & Mixed & $1\times$; 5--60 min faults & 7\\
-End-of-stage & Resilience and high availability & Multinational & Mixed & $1\times$; 10--120 min faults & 7\\
+End-of-stage & Resilience and high availability & Multinational & Mixed & $1\times$; 5--40 min faults & 7\\
 \bottomrule
 \end{tabularx}
 \end{minipage}\par
@@ -353,6 +354,44 @@ End-of-stage & Resilience and high availability & Multinational & Mixed & $1\tim
 The multiplier refers to the applicable sustained rate. Durations refer to measurement at the stated demand or to the injected fault, not the complete execution including warm-up, stabilization, recovery and draining. Detailed phase durations and demand profiles are given for isolated operation tests in Table~\ref{tab:short-phases} and Figure~\ref{fig:short-profiles}, for endurance tests in Table~\ref{tab:extended-duration} and Figure~\ref{fig:long-profile}, and for failure injection tests in Table~\ref{tab:failure-phases} and Figure~\ref{fig:failure-profile}. The mandatory configurations total 22 for the medium stage, 29 for the large stage and 29 for the multinational stage (80 overall: 63 isolated operation, three endurance and 14 failure injection configurations). Repeated runs and optional diagnostic tests are not included in this count.
 
 \textbf{Engineering objectives.} Isolated operation tests primarily establish scalability and identify bottlenecks; endurance tests assess sustained integrated performance and reliability. Failure injection tests assess resilience (safe degradation, isolation and recovery) and, at the multinational stage, high availability (bounded interruption while an internal component remains unavailable).
+
+\clearpage
+\begin{minipage}{\linewidth}
+\captionof{table}{Mandatory attachment storage mode by test and business stage.}\label{tab:test-storage-modes}
+\small
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{tabularx}{\linewidth}{Y *{3}{>{\centering\arraybackslash}p{.18\linewidth}}}
+\toprule
+\textbf{Test / operation} & \textbf{Medium} & \textbf{Large} & \textbf{Multinational}\\
+\midrule
+\multicolumn{4}{l}{\textbf{Isolated operation tests}}\\
+List browsing & Simulated & Simulated & Simulated\\
+Related-data retrieval & Simulated & Simulated & Simulated\\
+Record creation and updates & Simulated & Simulated & Simulated\\
+Attachment uploads & Real & Real & Real\\
+Attachment downloads & Real & Real & Real\\
+AI analysis & Simulated & Simulated & Simulated\\
+Authentication & Simulated & Simulated & Simulated\\
+\midrule
+\multicolumn{4}{l}{\textbf{End-of-stage endurance}}\\
+Mixed workload & Simulated & Simulated & Simulated\\
+\midrule
+\multicolumn{4}{l}{\textbf{End-of-stage failure injection}}\\
+AI API unavailable & --- & Simulated & Simulated\\
+AI API returns 5xx & --- & Simulated & Simulated\\
+Database unavailable & --- & Simulated & Simulated\\
+One FastAPI worker down & --- & Simulated & Simulated\\
+Storage full & --- & Real & Real\\
+Storage unavailable & --- & Real & Real\\
+ClamAV unavailable & --- & Simulated & Simulated\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\par
+
+The isolated operation assignments apply to sustained, extended-peak and burst profiles. A dash denotes a test not applicable to that stage. Storage modes are fixed within each mandatory test. Real storage includes permanent file persistence and retrieval, which are essential to attachment transfer and storage failure tests. Simulated permanent storage retains actual transfers, validation, scanning and temporary storage while allowing larger relational populations and preventing cumulative permanent file growth. It is also suitable for scanner-failure tests because quarantine and deferred scanning remain real (Section~\ref{sec:dataset-files}). Supplementary isolated attachment transfer tests using simulated storage are optional diagnostics for distinguishing database-related bottlenecks from physical storage bottlenecks.
+
+Real-storage datasets and their upload-growth allowances are selected within the experimental capacity budget (Section~\ref{sec:dataset-dimensions}). Comparable architectural configurations use equivalent storage modes and dataset populations.
 
 \clearpage
 \begin{minipage}{\linewidth}
@@ -399,7 +438,7 @@ Comprehensive global reconciliation & \textcolor{muted}{--} & \textcolor{muted}{
 \clearpage
 \subsection{Common testing principles}\label{sec:test-principles}
 \begin{itemize}
-\item \textbf{Controlled comparisons.} Baseline and modified configurations are compared at the same submitted demand, dataset, workload composition and test conditions. Configuration, hardware, software versions, seeds, initial state and deviations are recorded. Traffic and retained-data volumes may also be varied independently to isolate limitations. Isolated operation tests complement end-of-stage mixed-workload tests; the latter expose competition between operations for shared resources.
+\item \textbf{Controlled comparisons.} Baseline and modified configurations are compared at the same submitted demand, dataset, attachment storage mode, workload composition and test conditions. Configuration, hardware, software versions, seeds, initial state and deviations are recorded. Traffic and retained-data volumes may also be varied independently to isolate limitations. Isolated operation tests complement end-of-stage mixed-workload tests; the latter expose competition between operations for shared resources.
 \item \textbf{Open-loop demand.} Requests are submitted independently of previous response times. For a stream with target rate $\lambda$ requests/s, successive submission intervals are jittered uniformly over $[0.5/\lambda,1.5/\lambda]$ seconds. The expected interval is $1/\lambda$. Actual submission rate and completed throughput are reported separately. A generator unable to sustain the prescribed rate represents an experimental limitation. Individual categories use the rates derived from Tables~\ref{tab:scenarios} and~\ref{tab:mix}, without an artificial minimum rate that would distort the workload. For example, medium-stage authentication averages one request every 178 s.
 \item \textbf{Reproducible payloads.} Attachment sizes follow the seeded distribution in Figure~\ref{fig:attachment-pdf}. Attachment sizes and jittered arrival intervals are generated independently (Section~\ref{sec:dataset-reproducibility}); the target payload bandwidth is an expected long-run average. Mixed tests retain the specified request proportions; operation and payload selection follow Sections~\ref{sec:workloads} and~\ref{sec:synthetic-data}.
 \item \textbf{Measurement boundaries.} Warm-up, sustained measurement, elevated demand, recovery and final draining are distinguished. A request is assigned to the phase in which it was submitted, even if it completes later. Recovery is evaluated against the applicable responsiveness and backlog requirements while normal submissions continue. Final draining stops new submissions and is a post-measurement waiting period used to let accepted work settle before integrity reconciliation. End-to-end latency is recorded by operation category; AI acceptance and completion are separate measurements. Pending or failed operations are reported rather than silently removed from the results.
@@ -667,11 +706,11 @@ AI API unavailable & 20 & $0^{a}$ & $30^{b}$ & 50 & 20 & $0^{a}$ & $30^{b}$ & 50
 AI API returns 5xx & 20 & $0^{a}$ & $30^{b}$ & 50 & 20 & $0^{a}$ & $30^{b}$ & 50\\
 Database unavailable & 10 & 11 & 1 & 11 & 20 & 2 & $5^{c}$ & 20\\
 One FastAPI worker down & 5 & 1 & 1 & 6 & 10 & 0 & 1 & 11\\
-Storage full & 60 & 61 & 1 & 61 & 120 & 5 & 1 & 121\\
-Storage unavailable & 10 & 11 & 1 & 11 & 20 & 1 & 1 & 21\\
+Storage full & 60 & 61 & 1 & 61 & 10 & 5 & 1 & 11\\
+Storage unavailable & 10 & 11 & 1 & 11 & 5 & 1 & 1 & 6\\
 ClamAV unavailable & 20 & $20^{a}$ & $10^{b}$ & 30 & 40 & $10^{a}$ & $20^{b}$ & 60\\
 \midrule
-\textbf{Total measurement} & & & & \textbf{219} & & & & \textbf{333}\\
+\textbf{Total measurement} & & & & \textbf{219} & & & & \textbf{208}\\
 \bottomrule
 \end{tabularx}
 \end{minipage}\par
@@ -680,7 +719,7 @@ ClamAV unavailable & 20 & $20^{a}$ & $10^{b}$ & 30 & 40 & $10^{a}$ & $20^{b}$ & 
 
 The large-business database and storage interruption limits include the additional one-minute application recovery allowance. Manual application recovery is permitted at the large stage except for AI provider failures; it is not permitted at the multinational stage. Resolving the injected fault itself is distinct from manual application recovery.
 
-Figure~\ref{fig:resilience-vs-ha} illustrates the separate interruption and performance recovery clocks for the database scenario at both stages. The complete experiment follows Figure~\ref{fig:failure-profile} and Table~\ref{tab:failure-phases}.
+Figure~\ref{fig:resilience-vs-ha} illustrates the separate interruption and performance recovery clocks for the database scenario. At the multinational stage, the failed component remains unavailable for 20 min despite the requirement for automatic service resumption within 2 min and normal performance within 5 min of resumption. Maintaining the fault after recovery demonstrates continued operation despite component failure. Restoration must not introduce another interruption. The complete experiment follows Figure~\ref{fig:failure-profile} and Table~\ref{tab:failure-phases}.
 
 \begin{minipage}{\linewidth}
 \centering
@@ -703,6 +742,7 @@ Figure~\ref{fig:resilience-vs-ha} illustrates the separate interruption and perf
 \captionof{figure}{Illustrative database failure at the allowed interruption and recovery limits. The multinational service resumes at 2 min and returns to normal performance at 7 min, before restoration of the failed component. These are requirements, not measured results.}\label{fig:resilience-vs-ha}
 \end{minipage}\par
 
+As an example of measurement duration, the large-stage AI provider outage consists of 20 min of provider unavailability and a fixed 30 min backlog recovery window, giving 50 min of measurement under 7.5 requests/s after successful stabilization, excluding warm-up, stabilization and draining.
 
 \begin{minipage}{\linewidth}
 \captionof{table}{Behavioural requirements during component failures at both business stages. Interruption limits and recovery deadlines follow Table~\ref{tab:failure-phases}.}\label{tab:failure-behaviour}
@@ -726,7 +766,7 @@ Normal resource use is a qualitative expectation, not the normal-operation quant
 
 \clearpage
 \subsection{End-of-stage failure injection tests}\label{sec:failure-tests}
-Each of the seven fault scenarios in Section~\ref{sec:resilience} is evaluated separately at the large and multinational stages. All seven request categories run concurrently at the standard mixed-workload proportions (Section~\ref{sec:mixed-workload}). Submitted demand remains at the sustained rate throughout warm-up, stabilization, the injected fault and any post-restoration recovery window: 7.5 requests/s for the large stage and 125 requests/s for the multinational stage. No extended peaks or bursts are introduced. The medium stage has no dedicated failure injection suite. No specific recovery architecture is assumed.
+Each of the seven fault scenarios in Section~\ref{sec:resilience} is evaluated separately at the large and multinational stages. All seven request categories run concurrently at the standard mixed-workload proportions (Section~\ref{sec:mixed-workload}). Submitted demand remains at the sustained rate throughout warm-up, stabilization, the injected fault and any post-restoration recovery window: 7.5 requests/s for the large stage and 125 requests/s for the multinational stage. No extended peaks or bursts are introduced. The medium stage has no dedicated failure injection suite. Storage-full and storage-unavailable tests use real attachment storage; all other failure scenarios use simulated permanent storage (Table~\ref{tab:test-storage-modes}). No specific recovery architecture is assumed.
 
 \textbf{Test profile.} Figure~\ref{fig:failure-profile} shows the demand timeline. Table~\ref{tab:failure-phases} specifies the fault duration, interruption limit, recovery deadline and fixed measurement duration for each scenario. Table~\ref{tab:failure-behaviour} specifies the required behaviour.
 
@@ -760,14 +800,12 @@ Each of the seven fault scenarios in Section~\ref{sec:resilience} is evaluated s
 
 \textbf{Procedure.}
 \begin{enumerate}[leftmargin=*,nosep,topsep=3pt]
-\item Establish the initial state, begin warm-up under sustained mixed demand and apply the common stabilization criteria in Section~\ref{sec:short-tests}.
+\item Check capacity for real storage (Section~\ref{sec:dataset-files}), establish the initial state, begin warm-up under sustained mixed demand and apply the stabilization criteria in Section~\ref{sec:short-tests}.
 \item Use measurements over the entire final successful stabilization window as the pre-failure reference: latency, throughput, error rates, resource consumption and applicable backlog levels. If observations for a request category are insufficient, the corresponding comparison is inconclusive unless a violation has already been established.
 \item Immediately after successful stabilization, introduce one fault, record its onset and maintain it for the duration in Table~\ref{tab:failure-phases}. Assess affected and unaffected operations, interruption, resumption, degraded latency, resource behaviour and accumulated work against Tables~\ref{tab:failure-phases} and~\ref{tab:failure-behaviour}. For high availability, assess the applicable deadlines while the original component remains unavailable. Storage exhaustion must not fill the physical host's working disk or compromise unrelated data.
 \item Restore the failed component and continue sustained demand for the full prescribed post-restoration recovery window, where applicable (Table~\ref{tab:failure-phases}). Record actual recovery time as a metric. Normal operation and applicable backlog recovery must be established by the deadline and maintained for the remainder of the measurement window. A missed deadline fails the test; insufficient evidence yields an inconclusive result unless a violation has already been established. Component restoration must not introduce another service interruption in the multinational database scenario. Record manual application recovery separately from fault removal.
 \item At the end of the fixed measurement window, stop new submissions, drain accepted work and reconcile the resulting state according to Section~\ref{sec:dataset-verification}. Restore the environment before the next scenario.
 \end{enumerate}
-
-For example, the large-stage AI provider outage consists of 20 min of provider unavailability and a fixed 30 min backlog recovery window, giving 50 min of measurement under 7.5 requests/s after successful stabilization, excluding warm-up, stabilization and draining.
 
 \textbf{Acceptance criteria.} The measured interruption, degradation, error outcomes and recovery times are evaluated against Tables~\ref{tab:failure-phases} and~\ref{tab:failure-behaviour} and the common requirements in Section~\ref{sec:resilience}. Permitted fault-induced interruptions are reported separately from normal-operation reliability. Scenario-specific backlog clearance, fault isolation, manual-intervention policy and integrity requirements remain applicable throughout the test.
 
@@ -821,7 +859,7 @@ Experimental allocations are specified in Section~\ref{sec:dataset-dimensions}. 
 Public experiments use synthetic data and do not expose original client data. Dataset-generation verification is distinct from application scalability evidence.
 
 \subsection{Workload specifications}\label{sec:workloads}
-The workloads in this section define the operations submitted by the load generator, independently of the test duration and traffic profile in Section~\ref{sec:testing}. The category proportions in Table~\ref{tab:mix} apply to end-of-stage mixed tests; isolated operation tests use the corresponding category rate derived from Table~\ref{tab:scenarios}. The same operation specifications apply across business stages unless explicitly stated. All selections involving randomness use reproducible seeds. Synthetic payloads, record distributions and verification rules are deferred to Section~\ref{sec:synthetic-data}.
+The workloads in this section define the operations submitted by the load generator, independently of the test duration and traffic profile in Section~\ref{sec:testing}. The category proportions in Table~\ref{tab:mix} apply to end-of-stage mixed tests; isolated operation tests use the corresponding category rate derived from Table~\ref{tab:scenarios}. The same operation specifications apply across business stages unless explicitly stated. Attachment storage modes follow Table~\ref{tab:test-storage-modes}. All selections involving randomness use reproducible seeds. Synthetic payloads, record distributions and verification rules are deferred to Section~\ref{sec:synthetic-data}.
 
 \subsubsection{List browsing and related-data retrieval}
 The read workload represents two common user activities: browsing collections to locate records and retrieving related information for an identified site or record. Each accounts for 41\% of overall traffic. These categories describe the purpose of an API request, not the number of joins or its measured execution cost; a large-offset list query may be more expensive than a filtered relational query.
@@ -851,7 +889,7 @@ Write operations account for 7\% of submitted traffic, of which 80\% are inserti
 \end{itemize}
 
 \subsubsection{Attachment uploads and downloads}
-Uploads represent 6\% and downloads 2\% of total traffic. Both use the attachment-size model in Figure~\ref{fig:attachment-pdf} and the file-type distribution in Table~\ref{tab:workload-filetypes}.
+Uploads represent 6\% and downloads 2\% of total traffic. Both use the attachment-size model in Figure~\ref{fig:attachment-pdf} and the file-type distribution in Table~\ref{tab:workload-filetypes}. The mandatory isolated upload and download tests use real storage; mixed tests follow the assignments in Table~\ref{tab:test-storage-modes}.
 
 \begin{minipage}{\linewidth}
 \captionof{table}{Synthetic attachment file-type distribution for uploads and downloads.}\label{tab:workload-filetypes}
@@ -1006,12 +1044,12 @@ The medium database size excluding historical audits is derived by subtraction; 
 
 \textbf{Experimental allocations.}
 \begin{itemize}
-\item Medium and large: the full modelled database counts are retained, with physical attachment data reduced to fit the remaining budget.
+\item Medium and large: simulated-storage tests retain the full modelled database counts. Real-storage tests retain the full relevant database populations where feasible; initial attachment counts and associated relationships are reduced as needed to fit the physical storage budget.
 \item Multinational isolated operation tests: relevant entity counts and their necessary dependencies are maximized within the budget. Full counts are retained where feasible. The resulting counts are recorded for every test.
-\item Multinational integrated tests: up to 100 GB is allocated to the database and 50 GB to attachment data. Historical audit events are omitted to preserve space for operational records and relationships; historical audit queries are outside the workload, and new audit events are generated normally. The projected database size of 305.047 GB, excluding historical audit events (Table~\ref{tab:revised-capacity}), exceeds the 100 GB database allocation for integrated multinational tests. The actual counts are selected within the budget, with growth and working-space allowances. Additional smaller datasets reveal how latency, throughput and resource consumption change with database size and help identify nonlinear behaviour.
+\item Multinational integrated tests: for simulated-storage runs, up to 100 GB is allocated to the database and 50 GB to attachment data. Real-storage failure tests use experiment-specific allocations within the 150 GB total budget. Historical audit events are omitted to preserve space for operational records and relationships; historical audit queries are outside the workload, and new audit events are generated normally. The projected database size of 305.047 GB, excluding historical audit events (Table~\ref{tab:revised-capacity}), exceeds the standard 100 GB database allocation for simulated-storage integrated multinational tests. The actual counts are selected within the budget, with growth and working-space allowances. Additional smaller datasets reveal how latency, throughput and resource consumption change with database size and help identify nonlinear behaviour.
 \end{itemize}
 
-Each experimental dataset is specified by explicit entity counts rather than a global scaling factor. The counts are selected as engineering decisions within the capacity constraints. The interpretation of reduced physical datasets and storage simulations follows Section~\ref{sec:method-limitations}.
+Each experimental dataset is specified by explicit entity counts rather than a global scaling factor. For real-storage tests at every stage, the allocation between database and attachment storage is selected within the 150 GB total budget, maximizing relevant initial populations while preserving representative relationships and file-size distributions. The allocation includes expected new permanent uploads across all phases and the associated capacity margin (Section~\ref{sec:dataset-files}). Exact counts are determined from measured storage requirements and available capacity before execution, and recorded with the results. Insufficient experimental storage capacity is an experimental limitation rather than an application performance failure. The interpretation of reduced physical datasets and storage simulations follows Section~\ref{sec:method-limitations}.
 
 \clearpage
 \subsubsection{Relationship cardinalities}\label{sec:dataset-cardinalities}
@@ -1182,7 +1220,7 @@ Sampled quantiles are approximate (0.1 MB histogram bins); realized quantiles us
 \clearpage
 \textbf{Initial dataset storage modes.} Both generator modes are implemented. Real storage independently copies a reference file for each logical attachment and verifies its size and hash; hard and symbolic links are not used in place of physical copies. Simulated storage generates the full configured relational attachment population and its associations without individual physical copies; the reference collection and identity mapping define the expected content. With simulated storage, the medium dataset occupies approximately 3.265 GB across the database, shared reference collection and supporting artifacts, representing 3.449 TB of logical attachment payload. This footprint excludes WAL, temporary files, backups and other infrastructure overhead. Physical storage requirements are checked before attachment insertion; the database contribution still uses preliminary sizing estimates.
 
-\textbf{Application-side storage simulation requirements.} The generator supplies the initial data and independent verification information. Reproducible expected payloads are required for newly uploaded records as well. Table~\ref{tab:storage-modes} defines the benchmark behaviour.
+\textbf{Application-side storage simulation requirements.} The generator supplies the initial data and independent verification information. Reproducible expected payloads are required for newly uploaded records as well. Table~\ref{tab:storage-modes} defines the benchmark behaviour, and Table~\ref{tab:test-storage-modes} specifies the mode for each mandatory test.
 
 \begin{minipage}{\linewidth}
 \captionof{table}{Scope of real and simulated attachment storage.}\label{tab:storage-modes}
@@ -1200,7 +1238,7 @@ Permanent storage integrity &Verify bytes and existence&Not evaluated\\
 \end{tabularx}
 \end{minipage}\par
 
-In real-storage runs, space is reserved for the base pool, initial persisted attachments and expected newly retained uploads throughout the test, with a 20\% margin on expected new upload volume. Temporary storage and database growth have separate allowances. In simulated-storage runs, the permanent upload volume does not accumulate; temporary uploads and quarantine may still accumulate while processing is outstanding and must be included in working-space calculations. Temporary files are removed once processing is complete. At multinational sustained upload demand, 37.5 MB/s corresponds to 135 GB/h, already exceeding the planned attachment allocation in one hour. Long-duration mixed tests or large upload workloads therefore require simulation or a larger experimental host. Simulated storage eliminates cumulative permanent storage consumption while preserving the resource costs associated with actual file transfers, request processing, validation, antivirus scanning and response streaming. Simulated storage does not validate permanent storage I/O, durability or large-object-count performance.
+In real-storage runs, capacity is checked before execution. Space is reserved for the reference collection, initial persisted attachments and expected new permanent uploads across warm-up, stabilization, measurement and recovery, including a 20\% margin on expected new upload volume. Accepted uploads still outstanding at the start of draining are included. Temporary storage, quarantine, WAL and other working overhead have separate allowances; database growth is included in the dataset allocation. In simulated-storage runs, the permanent upload volume does not accumulate; temporary uploads and quarantine may still accumulate while processing is outstanding and must be included in working-space calculations. Temporary files are removed once processing is complete. At multinational sustained mixed demand, 7.5 uploads/s at a mean size of 5 MB correspond to 37.5 MB/s (2.25 GB/min or 135 GB/h) of expected incoming payload. Endurance uses simulated storage. Multinational storage failure tests use real storage with fault durations of 10 min (storage full) and 5 min (storage unavailable) to limit permanent upload growth within the experimental budget (Table~\ref{tab:failure-phases}). Interruption and recovery requirements remain as specified in that table. Real-storage capacity planning uses the prescribed demand across all phases rather than relying on a fault to suppress uploads. Simulated storage eliminates cumulative permanent storage consumption while preserving the resource costs associated with actual file transfers, request processing, validation, antivirus scanning and response streaming. Simulated storage does not validate permanent storage I/O, durability or large-object-count performance.
 
 \clearpage
 \subsubsection{Workload record selection and filters}\label{sec:dataset-selection}
@@ -1468,7 +1506,7 @@ Mixed read verification & Response checks and final integrity checks do not esta
 Concurrent update verification & Final-state checks and audit events do not prove every intermediate state or reliably establish commit order.\\
 Seeded workload & Reproducible intended submissions do not imply identical concurrent execution or transaction ordering.\\
 Mixed extended-peak coverage & The standard mixed test exercises sustained demand and short bursts, not a simultaneous 10 min peak; that profile is available for targeted diagnostics.\\
-Selected failure scenarios & Isolated, finite fault experiments do not establish resilience to all combinations or durations of failures.\\
+Selected failure scenarios & Isolated, finite fault experiments do not establish resilience to all combinations or durations of failures. Multinational storage faults cover 10 min (full) and 5 min (unavailable); they do not establish high availability under longer storage outages.\\
 \bottomrule
 \end{tabularx}
 \end{minipage}\par
